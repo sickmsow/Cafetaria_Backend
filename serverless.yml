@@ -1,0 +1,175 @@
+service: cafetaria-backend
+
+frameworkVersion: '4'
+
+provider:
+  name: aws
+  runtime: nodejs18.x
+  stage: dev
+  region: us-east-1
+  profile: ssow
+  environment:
+    NODE_ENV: production
+    COGNITO_REGION: us-east-1
+    COGNITO_USER_POOL_ID: us-east-1_Ekk7QbXbW
+    COGNITO_CLIENT_ID: 4cerjmh1fe5nhptnc3h8o4a9bk
+    COGNITO_CLIENT_SECRET: ${env:COGNITO_CLIENT_SECRET}
+    COOKIE_SECRET: ${env:COOKIE_SECRET}
+    USERS_TABLE: ${env:USERS_TABLE}
+  memorySize: 512
+  timeout: 30
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:GetItem
+            - dynamodb:PutItem
+            - dynamodb:UpdateItem
+            - dynamodb:DeleteItem
+            - dynamodb:Query
+            - dynamodb:Scan
+          Resource:
+            - !GetAtt UsersTable.Arn
+
+plugins:
+  - serverless-offline
+
+functions:
+  # Lambda Authorizer - Validates JWT tokens
+  authorizer:
+    handler: lambda/authorizer.handler
+    environment:
+      COGNITO_USER_POOL_ID: ${self:provider.environment.COGNITO_USER_POOL_ID}
+      COGNITO_CLIENT_ID: ${self:provider.environment.COGNITO_CLIENT_ID}
+      COGNITO_REGION: ${self:provider.environment.COGNITO_REGION}
+
+  # Public endpoint - No auth required
+  login:
+    handler: lambda/auth/login.post
+    events:
+      - http:
+          path: auth/login
+          method: post
+          cors:
+            origin: http://localhost:5173
+            headers:
+              - Content-Type
+              - Authorization
+            allowCredentials: true
+
+  # Public endpoint - No auth required  
+  register:
+    handler: lambda/auth/register.post
+    events:
+      - http:
+          path: auth/register
+          method: post
+          cors:
+            origin: http://localhost:5173
+            headers:
+              - Content-Type
+              - Authorization
+            allowCredentials: true
+
+  # Protected endpoint - Requires valid JWT
+  status:
+    handler: lambda/auth/status.get
+    events:
+      - http:
+          path: auth/status
+          method: get
+          authorizer:
+            name: authorizer
+            resultTtlInSeconds: 300  # Cache for 5 minutes
+            identitySource: method.request.header.Authorization
+            type: token
+          cors:
+            origin: http://localhost:5173
+            headers:
+              - Content-Type
+              - Authorization
+            allowCredentials: true
+
+  # Protected endpoint example - User profile
+  getProfile:
+    handler: lambda/user/profile.get
+    events:
+      - http:
+          path: user/profile
+          method: get
+          authorizer:
+            name: authorizer
+            resultTtlInSeconds: 300
+            identitySource: method.request.header.Authorization
+            type: token
+          cors:
+            origin: http://localhost:5173
+            headers:
+              - Content-Type
+              - Authorization
+            allowCredentials: true
+
+  # Protected endpoint example - Update profile
+  updateProfile:
+    handler: lambda/user/profileput.put
+    events:
+      - http:
+          path: user/profile
+          method: put
+          authorizer:
+            name: authorizer
+            resultTtlInSeconds: 300
+            identitySource: method.request.header.Authorization
+            type: token
+          cors:
+            origin: http://localhost:5173
+            headers:
+              - Content-Type
+              - Authorization
+            allowCredentials: true
+  
+  onboardingCreate:
+    handler: lambda/onboarding/create.post
+    events:
+      - http:
+          path: onboarding/create
+          method: post
+          authorizer:
+            name: authorizer
+            resultTtlInSeconds: 300
+            identitySource: method.request.header.Authorization
+            type: token
+          cors:
+            origin: http://localhost:5173
+            headers:
+              - Content-Type
+              - Authorization
+            allowCredentials: true
+
+  onboardingOptions:
+    handler: lambda/onboarding/options.get
+    events:
+      - http:
+          path: onboarding/options
+          method: get
+          cors:
+            origin: http://localhost:5173
+            headers:
+              - Content-Type
+              - Authorization
+            allowCredentials: true
+            
+resources:
+  Resources:
+    UsersTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:service}-users-${self:provider.stage}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH

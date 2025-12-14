@@ -6,10 +6,11 @@ console.log('🔧 Environment Variables:');
 console.log('  COGNITO_REGION:', process.env.COGNITO_REGION);
 console.log('  COGNITO_USER_POOL_ID:', process.env.COGNITO_USER_POOL_ID);
 console.log('  COGNITO_CLIENT_ID:', process.env.COGNITO_CLIENT_ID);
+console.log('  COGNITO_CLIENT_SECRET:', process.env.COGNITO_CLIENT_SECRET ? '✅ Set' : '❌ Missing');
 console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
 
-if (!process.env.COGNITO_REGION) {
-  console.error('❌ FATAL: COGNITO_REGION is undefined!');
+if (!process.env.COGNITO_REGION || !process.env.COGNITO_USER_POOL_ID || !process.env.COGNITO_CLIENT_ID) {
+  console.error('❌ FATAL: Required Cognito environment variables are missing!');
   process.exit(1);
 }
 
