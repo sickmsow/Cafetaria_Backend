@@ -1,8 +1,8 @@
 {
   "service": {
-    "service": "cafetaria-backend",
+    "service": "cafetaria",
     "serviceObject": {
-      "name": "cafetaria-backend"
+      "name": "cafetaria"
     },
     "provider": {
       "name": "aws",
@@ -17,7 +17,16 @@
         "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
         "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
         "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
-        "USERS_TABLE": "Users_Cafetaria"
+        "USERS_TABLE": "Users_Cafetaria",
+        "MENUS_TABLE": "cafetaria-menus-dev",
+        "VOTES_TABLE": "cafetaria-votes-dev",
+        "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+        "SNS_TOPIC_ARN": {
+          "Ref": "CafetariaNotificationsTopic"
+        },
+        "SQS_QUEUE_URL": {
+          "Ref": "NotificationsQueue"
+        }
       },
       "memorySize": 512,
       "timeout": 30,
@@ -40,6 +49,70 @@
                     "UsersTable",
                     "Arn"
                   ]
+                },
+                {
+                  "Fn::GetAtt": [
+                    "MenusTable",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::GetAtt": [
+                    "VotesTable",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::GetAtt": [
+                    "NotificationsTable",
+                    "Arn"
+                  ]
+                },
+                {
+                  "Fn::Sub": "${MenusTable.Arn}/index/*"
+                },
+                {
+                  "Fn::Sub": "${VotesTable.Arn}/index/*"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "sns:Publish",
+                "sns:Subscribe"
+              ],
+              "Resource": [
+                {
+                  "Ref": "CafetariaNotificationsTopic"
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "sqs:SendMessage",
+                "sqs:ReceiveMessage",
+                "sqs:DeleteMessage",
+                "sqs:GetQueueAttributes"
+              ],
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "NotificationsQueue",
+                    "Arn"
+                  ]
+                }
+              ]
+            },
+            {
+              "Effect": "Allow",
+              "Action": [
+                "events:PutEvents"
+              ],
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:aws:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
                 }
               ]
             }
@@ -51,52 +124,187 @@
         "AWSTemplateFormatVersion": "2010-09-09",
         "Description": "The AWS CloudFormation template for this Serverless application",
         "Resources": {
+          "ServerlessDeploymentBucket": {
+            "Type": "AWS::S3::Bucket",
+            "Properties": {
+              "BucketEncryption": {
+                "ServerSideEncryptionConfiguration": [
+                  {
+                    "ServerSideEncryptionByDefault": {
+                      "SSEAlgorithm": "AES256"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "ServerlessDeploymentBucketPolicy": {
+            "Type": "AWS::S3::BucketPolicy",
+            "Properties": {
+              "Bucket": {
+                "Ref": "ServerlessDeploymentBucket"
+              },
+              "PolicyDocument": {
+                "Statement": [
+                  {
+                    "Action": "s3:*",
+                    "Effect": "Deny",
+                    "Principal": "*",
+                    "Resource": [
+                      {
+                        "Fn::Join": [
+                          "",
+                          [
+                            "arn:",
+                            {
+                              "Ref": "AWS::Partition"
+                            },
+                            ":s3:::",
+                            {
+                              "Ref": "ServerlessDeploymentBucket"
+                            },
+                            "/*"
+                          ]
+                        ]
+                      },
+                      {
+                        "Fn::Join": [
+                          "",
+                          [
+                            "arn:",
+                            {
+                              "Ref": "AWS::Partition"
+                            },
+                            ":s3:::",
+                            {
+                              "Ref": "ServerlessDeploymentBucket"
+                            }
+                          ]
+                        ]
+                      }
+                    ],
+                    "Condition": {
+                      "Bool": {
+                        "aws:SecureTransport": false
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
           "AuthorizerLogGroup": {
             "Type": "AWS::Logs::LogGroup",
             "Properties": {
-              "LogGroupName": "/aws/lambda/cafetaria-backend-dev-authorizer"
+              "LogGroupName": "/aws/lambda/cafetaria-dev-authorizer"
             }
           },
           "LoginLogGroup": {
             "Type": "AWS::Logs::LogGroup",
             "Properties": {
-              "LogGroupName": "/aws/lambda/cafetaria-backend-dev-login"
+              "LogGroupName": "/aws/lambda/cafetaria-dev-login"
             }
           },
           "RegisterLogGroup": {
             "Type": "AWS::Logs::LogGroup",
             "Properties": {
-              "LogGroupName": "/aws/lambda/cafetaria-backend-dev-register"
+              "LogGroupName": "/aws/lambda/cafetaria-dev-register"
+            }
+          },
+          "VerifyLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-verify"
             }
           },
           "StatusLogGroup": {
             "Type": "AWS::Logs::LogGroup",
             "Properties": {
-              "LogGroupName": "/aws/lambda/cafetaria-backend-dev-status"
+              "LogGroupName": "/aws/lambda/cafetaria-dev-status"
             }
           },
           "GetProfileLogGroup": {
             "Type": "AWS::Logs::LogGroup",
             "Properties": {
-              "LogGroupName": "/aws/lambda/cafetaria-backend-dev-getProfile"
+              "LogGroupName": "/aws/lambda/cafetaria-dev-getProfile"
             }
           },
           "UpdateProfileLogGroup": {
             "Type": "AWS::Logs::LogGroup",
             "Properties": {
-              "LogGroupName": "/aws/lambda/cafetaria-backend-dev-updateProfile"
+              "LogGroupName": "/aws/lambda/cafetaria-dev-updateProfile"
             }
           },
           "OnboardingCreateLogGroup": {
             "Type": "AWS::Logs::LogGroup",
             "Properties": {
-              "LogGroupName": "/aws/lambda/cafetaria-backend-dev-onboardingCreate"
+              "LogGroupName": "/aws/lambda/cafetaria-dev-onboardingCreate"
             }
           },
           "OnboardingOptionsLogGroup": {
             "Type": "AWS::Logs::LogGroup",
             "Properties": {
-              "LogGroupName": "/aws/lambda/cafetaria-backend-dev-onboardingOptions"
+              "LogGroupName": "/aws/lambda/cafetaria-dev-onboardingOptions"
+            }
+          },
+          "CreateMenuLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-createMenu"
+            }
+          },
+          "UpdateMenuLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-updateMenu"
+            }
+          },
+          "DeleteMenuLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-deleteMenu"
+            }
+          },
+          "GetTodayMenuLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-getTodayMenu"
+            }
+          },
+          "GetAllMenusLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-getAllMenus"
+            }
+          },
+          "SendNotificationLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-sendNotification"
+            }
+          },
+          "AlertLunchReadyLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-alertLunchReady"
+            }
+          },
+          "ProcessNotificationQueueLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-processNotificationQueue"
+            }
+          },
+          "HandleCustomEventsLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-handleCustomEvents"
+            }
+          },
+          "GetMyNotificationsLogGroup": {
+            "Type": "AWS::Logs::LogGroup",
+            "Properties": {
+              "LogGroupName": "/aws/lambda/cafetaria-dev-getMyNotifications"
             }
           },
           "IamRoleLambdaExecution": {
@@ -124,7 +332,7 @@
                     "Fn::Join": [
                       "-",
                       [
-                        "cafetaria-backend",
+                        "cafetaria",
                         "dev",
                         "lambda"
                       ]
@@ -142,7 +350,7 @@
                         ],
                         "Resource": [
                           {
-                            "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/cafetaria-backend-dev*:*"
+                            "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/cafetaria-dev*:*"
                           }
                         ]
                       },
@@ -153,12 +361,37 @@
                         ],
                         "Resource": [
                           {
-                            "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/cafetaria-backend-dev*:*:*"
+                            "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/cafetaria-dev*:*:*"
                           }
                         ]
                       },
                       {
                         "$ref": "$[\"service\"][\"provider\"][\"iam\"][\"role\"][\"statements\"][0]"
+                      },
+                      {
+                        "$ref": "$[\"service\"][\"provider\"][\"iam\"][\"role\"][\"statements\"][1]"
+                      },
+                      {
+                        "$ref": "$[\"service\"][\"provider\"][\"iam\"][\"role\"][\"statements\"][2]"
+                      },
+                      {
+                        "$ref": "$[\"service\"][\"provider\"][\"iam\"][\"role\"][\"statements\"][3]"
+                      },
+                      {
+                        "Effect": "Allow",
+                        "Action": [
+                          "sqs:ReceiveMessage",
+                          "sqs:DeleteMessage",
+                          "sqs:GetQueueAttributes"
+                        ],
+                        "Resource": [
+                          {
+                            "Fn::GetAtt": [
+                              "NotificationsQueue",
+                              "Arn"
+                            ]
+                          }
+                        ]
                       }
                     ]
                   }
@@ -169,7 +402,7 @@
                 "Fn::Join": [
                   "-",
                   [
-                    "cafetaria-backend",
+                    "cafetaria",
                     "dev",
                     {
                       "Ref": "AWS::Region"
@@ -184,12 +417,14 @@
             "Type": "AWS::Lambda::Function",
             "Properties": {
               "Code": {
-                "S3Bucket": "serverless-framework-deployments-us-east-1-b4c176f9-8659",
-                "S3Key": "serverless/cafetaria-backend/dev/1765726460267-2025-12-14T15:34:20.267Z/cafetaria-backend.zip"
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
               },
               "Handler": "lambda/authorizer.handler",
               "Runtime": "nodejs18.x",
-              "FunctionName": "cafetaria-backend-dev-authorizer",
+              "FunctionName": "cafetaria-dev-authorizer",
               "MemorySize": 512,
               "Timeout": 30,
               "Environment": {
@@ -200,7 +435,16 @@
                   "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
                   "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
                   "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
-                  "USERS_TABLE": "Users_Cafetaria"
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
                 }
               },
               "Role": {
@@ -218,12 +462,14 @@
             "Type": "AWS::Lambda::Function",
             "Properties": {
               "Code": {
-                "S3Bucket": "serverless-framework-deployments-us-east-1-b4c176f9-8659",
-                "S3Key": "serverless/cafetaria-backend/dev/1765726460267-2025-12-14T15:34:20.267Z/cafetaria-backend.zip"
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
               },
               "Handler": "lambda/auth/login.post",
               "Runtime": "nodejs18.x",
-              "FunctionName": "cafetaria-backend-dev-login",
+              "FunctionName": "cafetaria-dev-login",
               "MemorySize": 512,
               "Timeout": 30,
               "Environment": {
@@ -234,7 +480,16 @@
                   "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
                   "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
                   "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
-                  "USERS_TABLE": "Users_Cafetaria"
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
                 }
               },
               "Role": {
@@ -252,12 +507,14 @@
             "Type": "AWS::Lambda::Function",
             "Properties": {
               "Code": {
-                "S3Bucket": "serverless-framework-deployments-us-east-1-b4c176f9-8659",
-                "S3Key": "serverless/cafetaria-backend/dev/1765726460267-2025-12-14T15:34:20.267Z/cafetaria-backend.zip"
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
               },
               "Handler": "lambda/auth/register.post",
               "Runtime": "nodejs18.x",
-              "FunctionName": "cafetaria-backend-dev-register",
+              "FunctionName": "cafetaria-dev-register",
               "MemorySize": 512,
               "Timeout": 30,
               "Environment": {
@@ -268,7 +525,16 @@
                   "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
                   "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
                   "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
-                  "USERS_TABLE": "Users_Cafetaria"
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
                 }
               },
               "Role": {
@@ -282,16 +548,18 @@
               "RegisterLogGroup"
             ]
           },
-          "StatusLambdaFunction": {
+          "VerifyLambdaFunction": {
             "Type": "AWS::Lambda::Function",
             "Properties": {
               "Code": {
-                "S3Bucket": "serverless-framework-deployments-us-east-1-b4c176f9-8659",
-                "S3Key": "serverless/cafetaria-backend/dev/1765726460267-2025-12-14T15:34:20.267Z/cafetaria-backend.zip"
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
               },
-              "Handler": "lambda/auth/status.get",
+              "Handler": "lambda/auth/verify.post",
               "Runtime": "nodejs18.x",
-              "FunctionName": "cafetaria-backend-dev-status",
+              "FunctionName": "cafetaria-dev-verify",
               "MemorySize": 512,
               "Timeout": 30,
               "Environment": {
@@ -302,7 +570,61 @@
                   "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
                   "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
                   "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
-                  "USERS_TABLE": "Users_Cafetaria"
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "VerifyLogGroup"
+            ]
+          },
+          "StatusLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/auth/status.get",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-status",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
                 }
               },
               "Role": {
@@ -320,12 +642,14 @@
             "Type": "AWS::Lambda::Function",
             "Properties": {
               "Code": {
-                "S3Bucket": "serverless-framework-deployments-us-east-1-b4c176f9-8659",
-                "S3Key": "serverless/cafetaria-backend/dev/1765726460267-2025-12-14T15:34:20.267Z/cafetaria-backend.zip"
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
               },
               "Handler": "lambda/user/profile.get",
               "Runtime": "nodejs18.x",
-              "FunctionName": "cafetaria-backend-dev-getProfile",
+              "FunctionName": "cafetaria-dev-getProfile",
               "MemorySize": 512,
               "Timeout": 30,
               "Environment": {
@@ -336,7 +660,16 @@
                   "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
                   "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
                   "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
-                  "USERS_TABLE": "Users_Cafetaria"
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
                 }
               },
               "Role": {
@@ -354,12 +687,14 @@
             "Type": "AWS::Lambda::Function",
             "Properties": {
               "Code": {
-                "S3Bucket": "serverless-framework-deployments-us-east-1-b4c176f9-8659",
-                "S3Key": "serverless/cafetaria-backend/dev/1765726460267-2025-12-14T15:34:20.267Z/cafetaria-backend.zip"
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
               },
               "Handler": "lambda/user/profileput.put",
               "Runtime": "nodejs18.x",
-              "FunctionName": "cafetaria-backend-dev-updateProfile",
+              "FunctionName": "cafetaria-dev-updateProfile",
               "MemorySize": 512,
               "Timeout": 30,
               "Environment": {
@@ -370,7 +705,16 @@
                   "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
                   "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
                   "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
-                  "USERS_TABLE": "Users_Cafetaria"
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
                 }
               },
               "Role": {
@@ -388,12 +732,14 @@
             "Type": "AWS::Lambda::Function",
             "Properties": {
               "Code": {
-                "S3Bucket": "serverless-framework-deployments-us-east-1-b4c176f9-8659",
-                "S3Key": "serverless/cafetaria-backend/dev/1765726460267-2025-12-14T15:34:20.267Z/cafetaria-backend.zip"
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
               },
               "Handler": "lambda/onboarding/create.post",
               "Runtime": "nodejs18.x",
-              "FunctionName": "cafetaria-backend-dev-onboardingCreate",
+              "FunctionName": "cafetaria-dev-onboardingCreate",
               "MemorySize": 512,
               "Timeout": 30,
               "Environment": {
@@ -404,7 +750,16 @@
                   "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
                   "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
                   "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
-                  "USERS_TABLE": "Users_Cafetaria"
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
                 }
               },
               "Role": {
@@ -422,12 +777,14 @@
             "Type": "AWS::Lambda::Function",
             "Properties": {
               "Code": {
-                "S3Bucket": "serverless-framework-deployments-us-east-1-b4c176f9-8659",
-                "S3Key": "serverless/cafetaria-backend/dev/1765726460267-2025-12-14T15:34:20.267Z/cafetaria-backend.zip"
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
               },
               "Handler": "lambda/onboarding/options.get",
               "Runtime": "nodejs18.x",
-              "FunctionName": "cafetaria-backend-dev-onboardingOptions",
+              "FunctionName": "cafetaria-dev-onboardingOptions",
               "MemorySize": 512,
               "Timeout": 30,
               "Environment": {
@@ -438,7 +795,16 @@
                   "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
                   "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
                   "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
-                  "USERS_TABLE": "Users_Cafetaria"
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
                 }
               },
               "Role": {
@@ -452,90 +818,650 @@
               "OnboardingOptionsLogGroup"
             ]
           },
-          "AuthorizerLambdaVersionGHoqYLIHbaUMTQKn5wgduOPru809aSazrvGBTX6Tps": {
+          "CreateMenuLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/admin/menu/create.post",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-createMenu",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "CreateMenuLogGroup"
+            ]
+          },
+          "UpdateMenuLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/admin/menu/update.put",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-updateMenu",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "UpdateMenuLogGroup"
+            ]
+          },
+          "DeleteMenuLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/admin/menu/delete.delete",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-deleteMenu",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "DeleteMenuLogGroup"
+            ]
+          },
+          "GetTodayMenuLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/menu/today.get",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-getTodayMenu",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "GetTodayMenuLogGroup"
+            ]
+          },
+          "GetAllMenusLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/menu/list.get",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-getAllMenus",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "GetAllMenusLogGroup"
+            ]
+          },
+          "SendNotificationLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/admin/notifications/send.post",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-sendNotification",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "SendNotificationLogGroup"
+            ]
+          },
+          "AlertLunchReadyLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/admin/notifications/lunch-ready.post",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-alertLunchReady",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "AlertLunchReadyLogGroup"
+            ]
+          },
+          "ProcessNotificationQueueLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/notifications/process-queue.handler",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-processNotificationQueue",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "ProcessNotificationQueueLogGroup"
+            ]
+          },
+          "HandleCustomEventsLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/notifications/event-handler.handler",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-handleCustomEvents",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "HandleCustomEventsLogGroup"
+            ]
+          },
+          "GetMyNotificationsLambdaFunction": {
+            "Type": "AWS::Lambda::Function",
+            "Properties": {
+              "Code": {
+                "S3Bucket": {
+                  "Ref": "ServerlessDeploymentBucket"
+                },
+                "S3Key": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z/cafetaria.zip"
+              },
+              "Handler": "lambda/notifications/my-notifications.get",
+              "Runtime": "nodejs18.x",
+              "FunctionName": "cafetaria-dev-getMyNotifications",
+              "MemorySize": 512,
+              "Timeout": 30,
+              "Environment": {
+                "Variables": {
+                  "NODE_ENV": "production",
+                  "COGNITO_REGION": "us-east-1",
+                  "COGNITO_USER_POOL_ID": "us-east-1_Ekk7QbXbW",
+                  "COGNITO_CLIENT_ID": "4cerjmh1fe5nhptnc3h8o4a9bk",
+                  "COGNITO_CLIENT_SECRET": "bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j",
+                  "COOKIE_SECRET": "a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525",
+                  "USERS_TABLE": "Users_Cafetaria",
+                  "MENUS_TABLE": "cafetaria-menus-dev",
+                  "VOTES_TABLE": "cafetaria-votes-dev",
+                  "NOTIFICATIONS_TABLE": "cafetaria-notifications-dev",
+                  "SNS_TOPIC_ARN": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SNS_TOPIC_ARN\"]"
+                  },
+                  "SQS_QUEUE_URL": {
+                    "$ref": "$[\"service\"][\"provider\"][\"environment\"][\"SQS_QUEUE_URL\"]"
+                  }
+                }
+              },
+              "Role": {
+                "Fn::GetAtt": [
+                  "IamRoleLambdaExecution",
+                  "Arn"
+                ]
+              }
+            },
+            "DependsOn": [
+              "GetMyNotificationsLogGroup"
+            ]
+          },
+          "AuthorizerLambdaVersionhqeZ7gz6FJg8OvA1Wt62DoPJqNFwl6EJvCLAVOXZk": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "AuthorizerLambdaFunction"
               },
-              "CodeSha256": "E+lqe6Qrxsry3NUFOoKQG+teFzTAaIs+HizK60+THKA="
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
             }
           },
-          "LoginLambdaVersionMjZzdfWfeadok9k4sVZNgR4ANQDgMAYegd81PbKXvas": {
+          "LoginLambdaVersionXKW1l3mlzXkenn5uduqPruWzsohAEFRt0M4kaBcVKvE": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "LoginLambdaFunction"
               },
-              "CodeSha256": "E+lqe6Qrxsry3NUFOoKQG+teFzTAaIs+HizK60+THKA="
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
             }
           },
-          "RegisterLambdaVersion5sJabWk3z5dNl9T07k74uPk35HXHdWY8p9pKF8oz2x8": {
+          "RegisterLambdaVersionmLSvZKQEdMHTqJ7DRwN40FNGmOOL7HjlLoov0OXUdE": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "RegisterLambdaFunction"
               },
-              "CodeSha256": "E+lqe6Qrxsry3NUFOoKQG+teFzTAaIs+HizK60+THKA="
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
             }
           },
-          "StatusLambdaVersionYiRKfvWJRzAgIiYu0iPgx0BL0MszlfgAD6DSwhgBysA": {
+          "VerifyLambdaVersion18zGHqm4Sordnzm78KmxFqNzlazgbgU7Ccajq20VIM": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "VerifyLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "StatusLambdaVersionK8K6kJTKNx0ay5mgvF5rYgbGtnz2HQNMGKxQWSBtzE": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "StatusLambdaFunction"
               },
-              "CodeSha256": "E+lqe6Qrxsry3NUFOoKQG+teFzTAaIs+HizK60+THKA="
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
             }
           },
-          "GetProfileLambdaVersionT4g4c8CqLaaf3V7iNbLEZjTZAuwWbBzefKK4BviIw": {
+          "GetProfileLambdaVersionLMz1EhwwUX5j6xa3MyCMZxSsMuVQb6VuQlveDBHi6SQ": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "GetProfileLambdaFunction"
               },
-              "CodeSha256": "E+lqe6Qrxsry3NUFOoKQG+teFzTAaIs+HizK60+THKA="
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
             }
           },
-          "UpdateProfileLambdaVersionRjubEavrXlSv562ZPZTdAP3u5kmITkVBHaVVSFGS2g": {
+          "UpdateProfileLambdaVersiongvEMCjE7aLOMxx9Mq6XyWlEM6nT9PBzEs1w0RA5Y": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "UpdateProfileLambdaFunction"
               },
-              "CodeSha256": "E+lqe6Qrxsry3NUFOoKQG+teFzTAaIs+HizK60+THKA="
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
             }
           },
-          "OnboardingCreateLambdaVersion2v8gfQH1BqtCDXWX2CjwxbhDtsQ8W7xqLuUeKzalg": {
+          "OnboardingCreateLambdaVersion9GF4AlQt09gwqES6zoTDy1tEUrhPPcqfMJ7Ph8KXs": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "OnboardingCreateLambdaFunction"
               },
-              "CodeSha256": "E+lqe6Qrxsry3NUFOoKQG+teFzTAaIs+HizK60+THKA="
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
             }
           },
-          "OnboardingOptionsLambdaVersionzOzZXcqUCF2izf1x9AqSo6Jc7XLRBqJ50S1vqgSmaY": {
+          "OnboardingOptionsLambdaVersionwqBvXzuX0aKKBl3yKQrbux9u5L38WAGLSbC0kvUJjiY": {
             "Type": "AWS::Lambda::Version",
             "DeletionPolicy": "Retain",
             "Properties": {
               "FunctionName": {
                 "Ref": "OnboardingOptionsLambdaFunction"
               },
-              "CodeSha256": "E+lqe6Qrxsry3NUFOoKQG+teFzTAaIs+HizK60+THKA="
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "CreateMenuLambdaVersion31nfdrs9KNmolg7omyW41dPIMBhA3nTzdG9ses0hA": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "CreateMenuLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "UpdateMenuLambdaVersionhnFlFMrcbL60nDDk9Y5qV4aYAV2BThmjhYsFhRWPM": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "UpdateMenuLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "DeleteMenuLambdaVersionJZ2lH8golQYrYcPNU4gDZOOqdQXkNOP8Eq9Me2hG7c": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "DeleteMenuLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "GetTodayMenuLambdaVersioncyl3eobwrNAx1fQzHX3tk19SkPOkG3vXPIWRTSpyTa0": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "GetTodayMenuLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "GetAllMenusLambdaVersionvgYNVAh5AiS5dFgqxEI8ZHKkF2L5bsg3op2xOWTAoG4": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "GetAllMenusLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "SendNotificationLambdaVersionG7EcrNUqOWONCelsQPkWfZbxQ9CDDzWwFyINnAgZiM": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "SendNotificationLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "AlertLunchReadyLambdaVersionWBxPDpqK02LRt8Kga7pFuFzahrczqXzRFmXKdhpCanE": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "AlertLunchReadyLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "ProcessNotificationQueueLambdaVersion1p0OUBwbgjFMcx9BkVeRpYSQ3nH2552y7KR9snYaI": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "ProcessNotificationQueueLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "HandleCustomEventsLambdaVersionY7JKFPzKlGYXbL53eCOUkzbHffb2av5tYT23Av55Ws": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "HandleCustomEventsLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
+            }
+          },
+          "GetMyNotificationsLambdaVersionRvz2Dq5OUWygerLpASMVABYrjRStteKmsN2Bh03KI": {
+            "Type": "AWS::Lambda::Version",
+            "DeletionPolicy": "Retain",
+            "Properties": {
+              "FunctionName": {
+                "Ref": "GetMyNotificationsLambdaFunction"
+              },
+              "CodeSha256": "vzJS++meCSeaYgsWrVuPH8RiNKhsXHoi57lXB10yeFI="
             }
           },
           "ApiGatewayRestApi": {
             "Type": "AWS::ApiGateway::RestApi",
             "Properties": {
-              "Name": "dev-cafetaria-backend",
+              "Name": "dev-cafetaria",
               "EndpointConfiguration": {
                 "Types": [
                   "EDGE"
@@ -578,6 +1504,18 @@
                 "Ref": "ApiGatewayResourceAuth"
               },
               "PathPart": "register",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceAuthVerify": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Ref": "ApiGatewayResourceAuth"
+              },
+              "PathPart": "verify",
               "RestApiId": {
                 "Ref": "ApiGatewayRestApi"
               }
@@ -661,6 +1599,147 @@
               }
             }
           },
+          "ApiGatewayResourceAdmin": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Fn::GetAtt": [
+                  "ApiGatewayRestApi",
+                  "RootResourceId"
+                ]
+              },
+              "PathPart": "admin",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceAdminMenu": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Ref": "ApiGatewayResourceAdmin"
+              },
+              "PathPart": "menu",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceAdminMenuMenuidVar": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Ref": "ApiGatewayResourceAdminMenu"
+              },
+              "PathPart": "{menuId}",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceAdminNotifications": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Ref": "ApiGatewayResourceAdmin"
+              },
+              "PathPart": "notifications",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceAdminNotificationsSend": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Ref": "ApiGatewayResourceAdminNotifications"
+              },
+              "PathPart": "send",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceAdminNotificationsLunchDashready": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Ref": "ApiGatewayResourceAdminNotifications"
+              },
+              "PathPart": "lunch-ready",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceMenu": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Fn::GetAtt": [
+                  "ApiGatewayRestApi",
+                  "RootResourceId"
+                ]
+              },
+              "PathPart": "menu",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceMenuToday": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Ref": "ApiGatewayResourceMenu"
+              },
+              "PathPart": "today",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceMenuList": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Ref": "ApiGatewayResourceMenu"
+              },
+              "PathPart": "list",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceNotifications": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Fn::GetAtt": [
+                  "ApiGatewayRestApi",
+                  "RootResourceId"
+                ]
+              },
+              "PathPart": "notifications",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayResourceNotificationsMyDashnotifications": {
+            "Type": "AWS::ApiGateway::Resource",
+            "Properties": {
+              "ParentId": {
+                "Ref": "ApiGatewayResourceNotifications"
+              },
+              "PathPart": "my-notifications",
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
           "ApiGatewayMethodAuthLoginOptions": {
             "Type": "AWS::ApiGateway::Method",
             "Properties": {
@@ -672,8 +1751,7 @@
                   "ResponseParameters": {
                     "method.response.header.Access-Control-Allow-Origin": true,
                     "method.response.header.Access-Control-Allow-Headers": true,
-                    "method.response.header.Access-Control-Allow-Methods": true,
-                    "method.response.header.Access-Control-Allow-Credentials": true
+                    "method.response.header.Access-Control-Allow-Methods": true
                   },
                   "ResponseModels": {}
                 }
@@ -689,10 +1767,9 @@
                   {
                     "StatusCode": "200",
                     "ResponseParameters": {
-                      "method.response.header.Access-Control-Allow-Origin": "'http://localhost:5173'",
-                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,Authorization'",
-                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'",
-                      "method.response.header.Access-Control-Allow-Credentials": "'true'"
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'"
                     },
                     "ResponseTemplates": {
                       "application/json": ""
@@ -719,8 +1796,7 @@
                   "ResponseParameters": {
                     "method.response.header.Access-Control-Allow-Origin": true,
                     "method.response.header.Access-Control-Allow-Headers": true,
-                    "method.response.header.Access-Control-Allow-Methods": true,
-                    "method.response.header.Access-Control-Allow-Credentials": true
+                    "method.response.header.Access-Control-Allow-Methods": true
                   },
                   "ResponseModels": {}
                 }
@@ -736,10 +1812,9 @@
                   {
                     "StatusCode": "200",
                     "ResponseParameters": {
-                      "method.response.header.Access-Control-Allow-Origin": "'http://localhost:5173'",
-                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,Authorization'",
-                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'",
-                      "method.response.header.Access-Control-Allow-Credentials": "'true'"
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'"
                     },
                     "ResponseTemplates": {
                       "application/json": ""
@@ -749,6 +1824,51 @@
               },
               "ResourceId": {
                 "Ref": "ApiGatewayResourceAuthRegister"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayMethodAuthVerifyOptions": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "AuthorizationType": "NONE",
+              "HttpMethod": "OPTIONS",
+              "MethodResponses": [
+                {
+                  "StatusCode": "200",
+                  "ResponseParameters": {
+                    "method.response.header.Access-Control-Allow-Origin": true,
+                    "method.response.header.Access-Control-Allow-Headers": true,
+                    "method.response.header.Access-Control-Allow-Methods": true
+                  },
+                  "ResponseModels": {}
+                }
+              ],
+              "RequestParameters": {},
+              "Integration": {
+                "Type": "MOCK",
+                "RequestTemplates": {
+                  "application/json": "{statusCode:200}"
+                },
+                "ContentHandling": "CONVERT_TO_TEXT",
+                "IntegrationResponses": [
+                  {
+                    "StatusCode": "200",
+                    "ResponseParameters": {
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'"
+                    },
+                    "ResponseTemplates": {
+                      "application/json": ""
+                    }
+                  }
+                ]
+              },
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAuthVerify"
               },
               "RestApiId": {
                 "Ref": "ApiGatewayRestApi"
@@ -766,8 +1886,7 @@
                   "ResponseParameters": {
                     "method.response.header.Access-Control-Allow-Origin": true,
                     "method.response.header.Access-Control-Allow-Headers": true,
-                    "method.response.header.Access-Control-Allow-Methods": true,
-                    "method.response.header.Access-Control-Allow-Credentials": true
+                    "method.response.header.Access-Control-Allow-Methods": true
                   },
                   "ResponseModels": {}
                 }
@@ -783,10 +1902,9 @@
                   {
                     "StatusCode": "200",
                     "ResponseParameters": {
-                      "method.response.header.Access-Control-Allow-Origin": "'http://localhost:5173'",
-                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,Authorization'",
-                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,GET'",
-                      "method.response.header.Access-Control-Allow-Credentials": "'true'"
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,GET'"
                     },
                     "ResponseTemplates": {
                       "application/json": ""
@@ -813,8 +1931,7 @@
                   "ResponseParameters": {
                     "method.response.header.Access-Control-Allow-Origin": true,
                     "method.response.header.Access-Control-Allow-Headers": true,
-                    "method.response.header.Access-Control-Allow-Methods": true,
-                    "method.response.header.Access-Control-Allow-Credentials": true
+                    "method.response.header.Access-Control-Allow-Methods": true
                   },
                   "ResponseModels": {}
                 }
@@ -830,10 +1947,9 @@
                   {
                     "StatusCode": "200",
                     "ResponseParameters": {
-                      "method.response.header.Access-Control-Allow-Origin": "'http://localhost:5173'",
-                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,Authorization'",
-                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,PUT,GET'",
-                      "method.response.header.Access-Control-Allow-Credentials": "'true'"
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,PUT,GET'"
                     },
                     "ResponseTemplates": {
                       "application/json": ""
@@ -860,8 +1976,7 @@
                   "ResponseParameters": {
                     "method.response.header.Access-Control-Allow-Origin": true,
                     "method.response.header.Access-Control-Allow-Headers": true,
-                    "method.response.header.Access-Control-Allow-Methods": true,
-                    "method.response.header.Access-Control-Allow-Credentials": true
+                    "method.response.header.Access-Control-Allow-Methods": true
                   },
                   "ResponseModels": {}
                 }
@@ -877,10 +1992,9 @@
                   {
                     "StatusCode": "200",
                     "ResponseParameters": {
-                      "method.response.header.Access-Control-Allow-Origin": "'http://localhost:5173'",
-                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,Authorization'",
-                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'",
-                      "method.response.header.Access-Control-Allow-Credentials": "'true'"
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'"
                     },
                     "ResponseTemplates": {
                       "application/json": ""
@@ -907,8 +2021,7 @@
                   "ResponseParameters": {
                     "method.response.header.Access-Control-Allow-Origin": true,
                     "method.response.header.Access-Control-Allow-Headers": true,
-                    "method.response.header.Access-Control-Allow-Methods": true,
-                    "method.response.header.Access-Control-Allow-Credentials": true
+                    "method.response.header.Access-Control-Allow-Methods": true
                   },
                   "ResponseModels": {}
                 }
@@ -924,10 +2037,9 @@
                   {
                     "StatusCode": "200",
                     "ResponseParameters": {
-                      "method.response.header.Access-Control-Allow-Origin": "'http://localhost:5173'",
-                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,Authorization'",
-                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,GET'",
-                      "method.response.header.Access-Control-Allow-Credentials": "'true'"
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,GET'"
                     },
                     "ResponseTemplates": {
                       "application/json": ""
@@ -937,6 +2049,321 @@
               },
               "ResourceId": {
                 "Ref": "ApiGatewayResourceOnboardingOptions"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayMethodAdminMenuOptions": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "AuthorizationType": "NONE",
+              "HttpMethod": "OPTIONS",
+              "MethodResponses": [
+                {
+                  "StatusCode": "200",
+                  "ResponseParameters": {
+                    "method.response.header.Access-Control-Allow-Origin": true,
+                    "method.response.header.Access-Control-Allow-Headers": true,
+                    "method.response.header.Access-Control-Allow-Methods": true
+                  },
+                  "ResponseModels": {}
+                }
+              ],
+              "RequestParameters": {},
+              "Integration": {
+                "Type": "MOCK",
+                "RequestTemplates": {
+                  "application/json": "{statusCode:200}"
+                },
+                "ContentHandling": "CONVERT_TO_TEXT",
+                "IntegrationResponses": [
+                  {
+                    "StatusCode": "200",
+                    "ResponseParameters": {
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'"
+                    },
+                    "ResponseTemplates": {
+                      "application/json": ""
+                    }
+                  }
+                ]
+              },
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAdminMenu"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayMethodAdminMenuMenuidVarOptions": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "AuthorizationType": "NONE",
+              "HttpMethod": "OPTIONS",
+              "MethodResponses": [
+                {
+                  "StatusCode": "200",
+                  "ResponseParameters": {
+                    "method.response.header.Access-Control-Allow-Origin": true,
+                    "method.response.header.Access-Control-Allow-Headers": true,
+                    "method.response.header.Access-Control-Allow-Methods": true
+                  },
+                  "ResponseModels": {}
+                }
+              ],
+              "RequestParameters": {},
+              "Integration": {
+                "Type": "MOCK",
+                "RequestTemplates": {
+                  "application/json": "{statusCode:200}"
+                },
+                "ContentHandling": "CONVERT_TO_TEXT",
+                "IntegrationResponses": [
+                  {
+                    "StatusCode": "200",
+                    "ResponseParameters": {
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,DELETE,PUT'"
+                    },
+                    "ResponseTemplates": {
+                      "application/json": ""
+                    }
+                  }
+                ]
+              },
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAdminMenuMenuidVar"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayMethodMenuTodayOptions": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "AuthorizationType": "NONE",
+              "HttpMethod": "OPTIONS",
+              "MethodResponses": [
+                {
+                  "StatusCode": "200",
+                  "ResponseParameters": {
+                    "method.response.header.Access-Control-Allow-Origin": true,
+                    "method.response.header.Access-Control-Allow-Headers": true,
+                    "method.response.header.Access-Control-Allow-Methods": true
+                  },
+                  "ResponseModels": {}
+                }
+              ],
+              "RequestParameters": {},
+              "Integration": {
+                "Type": "MOCK",
+                "RequestTemplates": {
+                  "application/json": "{statusCode:200}"
+                },
+                "ContentHandling": "CONVERT_TO_TEXT",
+                "IntegrationResponses": [
+                  {
+                    "StatusCode": "200",
+                    "ResponseParameters": {
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,GET'"
+                    },
+                    "ResponseTemplates": {
+                      "application/json": ""
+                    }
+                  }
+                ]
+              },
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceMenuToday"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayMethodMenuListOptions": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "AuthorizationType": "NONE",
+              "HttpMethod": "OPTIONS",
+              "MethodResponses": [
+                {
+                  "StatusCode": "200",
+                  "ResponseParameters": {
+                    "method.response.header.Access-Control-Allow-Origin": true,
+                    "method.response.header.Access-Control-Allow-Headers": true,
+                    "method.response.header.Access-Control-Allow-Methods": true
+                  },
+                  "ResponseModels": {}
+                }
+              ],
+              "RequestParameters": {},
+              "Integration": {
+                "Type": "MOCK",
+                "RequestTemplates": {
+                  "application/json": "{statusCode:200}"
+                },
+                "ContentHandling": "CONVERT_TO_TEXT",
+                "IntegrationResponses": [
+                  {
+                    "StatusCode": "200",
+                    "ResponseParameters": {
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,GET'"
+                    },
+                    "ResponseTemplates": {
+                      "application/json": ""
+                    }
+                  }
+                ]
+              },
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceMenuList"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayMethodAdminNotificationsSendOptions": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "AuthorizationType": "NONE",
+              "HttpMethod": "OPTIONS",
+              "MethodResponses": [
+                {
+                  "StatusCode": "200",
+                  "ResponseParameters": {
+                    "method.response.header.Access-Control-Allow-Origin": true,
+                    "method.response.header.Access-Control-Allow-Headers": true,
+                    "method.response.header.Access-Control-Allow-Methods": true
+                  },
+                  "ResponseModels": {}
+                }
+              ],
+              "RequestParameters": {},
+              "Integration": {
+                "Type": "MOCK",
+                "RequestTemplates": {
+                  "application/json": "{statusCode:200}"
+                },
+                "ContentHandling": "CONVERT_TO_TEXT",
+                "IntegrationResponses": [
+                  {
+                    "StatusCode": "200",
+                    "ResponseParameters": {
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'"
+                    },
+                    "ResponseTemplates": {
+                      "application/json": ""
+                    }
+                  }
+                ]
+              },
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAdminNotificationsSend"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayMethodAdminNotificationsLunchDashreadyOptions": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "AuthorizationType": "NONE",
+              "HttpMethod": "OPTIONS",
+              "MethodResponses": [
+                {
+                  "StatusCode": "200",
+                  "ResponseParameters": {
+                    "method.response.header.Access-Control-Allow-Origin": true,
+                    "method.response.header.Access-Control-Allow-Headers": true,
+                    "method.response.header.Access-Control-Allow-Methods": true
+                  },
+                  "ResponseModels": {}
+                }
+              ],
+              "RequestParameters": {},
+              "Integration": {
+                "Type": "MOCK",
+                "RequestTemplates": {
+                  "application/json": "{statusCode:200}"
+                },
+                "ContentHandling": "CONVERT_TO_TEXT",
+                "IntegrationResponses": [
+                  {
+                    "StatusCode": "200",
+                    "ResponseParameters": {
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,POST'"
+                    },
+                    "ResponseTemplates": {
+                      "application/json": ""
+                    }
+                  }
+                ]
+              },
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAdminNotificationsLunchDashready"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              }
+            }
+          },
+          "ApiGatewayMethodNotificationsMyDashnotificationsOptions": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "AuthorizationType": "NONE",
+              "HttpMethod": "OPTIONS",
+              "MethodResponses": [
+                {
+                  "StatusCode": "200",
+                  "ResponseParameters": {
+                    "method.response.header.Access-Control-Allow-Origin": true,
+                    "method.response.header.Access-Control-Allow-Headers": true,
+                    "method.response.header.Access-Control-Allow-Methods": true
+                  },
+                  "ResponseModels": {}
+                }
+              ],
+              "RequestParameters": {},
+              "Integration": {
+                "Type": "MOCK",
+                "RequestTemplates": {
+                  "application/json": "{statusCode:200}"
+                },
+                "ContentHandling": "CONVERT_TO_TEXT",
+                "IntegrationResponses": [
+                  {
+                    "StatusCode": "200",
+                    "ResponseParameters": {
+                      "method.response.header.Access-Control-Allow-Origin": "'*'",
+                      "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token,X-Amz-User-Agent,X-Amzn-Trace-Id'",
+                      "method.response.header.Access-Control-Allow-Methods": "'OPTIONS,GET'"
+                    },
+                    "ResponseTemplates": {
+                      "application/json": ""
+                    }
+                  }
+                ]
+              },
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceNotificationsMyDashnotifications"
               },
               "RestApiId": {
                 "Ref": "ApiGatewayRestApi"
@@ -1033,6 +2460,52 @@
             },
             "DependsOn": [
               "RegisterLambdaPermissionApiGateway"
+            ]
+          },
+          "ApiGatewayMethodAuthVerifyPost": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "HttpMethod": "POST",
+              "RequestParameters": {},
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAuthVerify"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              },
+              "ApiKeyRequired": false,
+              "AuthorizationType": "NONE",
+              "Integration": {
+                "IntegrationHttpMethod": "POST",
+                "Type": "AWS_PROXY",
+                "Uri": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":apigateway:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":lambda:path/2015-03-31/functions/",
+                      {
+                        "Fn::GetAtt": [
+                          "VerifyLambdaFunction",
+                          "Arn"
+                        ]
+                      },
+                      "/invocations"
+                    ]
+                  ]
+                }
+              },
+              "MethodResponses": []
+            },
+            "DependsOn": [
+              "VerifyLambdaPermissionApiGateway"
             ]
           },
           "ApiGatewayMethodAuthStatusGet": {
@@ -1277,6 +2750,392 @@
               "OnboardingOptionsLambdaPermissionApiGateway"
             ]
           },
+          "ApiGatewayMethodAdminMenuPost": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "HttpMethod": "POST",
+              "RequestParameters": {},
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAdminMenu"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              },
+              "ApiKeyRequired": false,
+              "AuthorizationType": "CUSTOM",
+              "AuthorizerId": {
+                "Ref": "AuthorizerApiGatewayAuthorizer"
+              },
+              "Integration": {
+                "IntegrationHttpMethod": "POST",
+                "Type": "AWS_PROXY",
+                "Uri": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":apigateway:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":lambda:path/2015-03-31/functions/",
+                      {
+                        "Fn::GetAtt": [
+                          "CreateMenuLambdaFunction",
+                          "Arn"
+                        ]
+                      },
+                      "/invocations"
+                    ]
+                  ]
+                }
+              },
+              "MethodResponses": []
+            },
+            "DependsOn": [
+              "AuthorizerApiGatewayAuthorizer"
+            ]
+          },
+          "ApiGatewayMethodAdminMenuMenuidVarPut": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "HttpMethod": "PUT",
+              "RequestParameters": {},
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAdminMenuMenuidVar"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              },
+              "ApiKeyRequired": false,
+              "AuthorizationType": "CUSTOM",
+              "AuthorizerId": {
+                "Ref": "AuthorizerApiGatewayAuthorizer"
+              },
+              "Integration": {
+                "IntegrationHttpMethod": "POST",
+                "Type": "AWS_PROXY",
+                "Uri": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":apigateway:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":lambda:path/2015-03-31/functions/",
+                      {
+                        "Fn::GetAtt": [
+                          "UpdateMenuLambdaFunction",
+                          "Arn"
+                        ]
+                      },
+                      "/invocations"
+                    ]
+                  ]
+                }
+              },
+              "MethodResponses": []
+            },
+            "DependsOn": [
+              "AuthorizerApiGatewayAuthorizer"
+            ]
+          },
+          "ApiGatewayMethodAdminMenuMenuidVarDelete": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "HttpMethod": "DELETE",
+              "RequestParameters": {},
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAdminMenuMenuidVar"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              },
+              "ApiKeyRequired": false,
+              "AuthorizationType": "CUSTOM",
+              "AuthorizerId": {
+                "Ref": "AuthorizerApiGatewayAuthorizer"
+              },
+              "Integration": {
+                "IntegrationHttpMethod": "POST",
+                "Type": "AWS_PROXY",
+                "Uri": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":apigateway:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":lambda:path/2015-03-31/functions/",
+                      {
+                        "Fn::GetAtt": [
+                          "DeleteMenuLambdaFunction",
+                          "Arn"
+                        ]
+                      },
+                      "/invocations"
+                    ]
+                  ]
+                }
+              },
+              "MethodResponses": []
+            },
+            "DependsOn": [
+              "AuthorizerApiGatewayAuthorizer"
+            ]
+          },
+          "ApiGatewayMethodMenuTodayGet": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "HttpMethod": "GET",
+              "RequestParameters": {},
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceMenuToday"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              },
+              "ApiKeyRequired": false,
+              "AuthorizationType": "NONE",
+              "Integration": {
+                "IntegrationHttpMethod": "POST",
+                "Type": "AWS_PROXY",
+                "Uri": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":apigateway:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":lambda:path/2015-03-31/functions/",
+                      {
+                        "Fn::GetAtt": [
+                          "GetTodayMenuLambdaFunction",
+                          "Arn"
+                        ]
+                      },
+                      "/invocations"
+                    ]
+                  ]
+                }
+              },
+              "MethodResponses": []
+            },
+            "DependsOn": [
+              "GetTodayMenuLambdaPermissionApiGateway"
+            ]
+          },
+          "ApiGatewayMethodMenuListGet": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "HttpMethod": "GET",
+              "RequestParameters": {},
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceMenuList"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              },
+              "ApiKeyRequired": false,
+              "AuthorizationType": "NONE",
+              "Integration": {
+                "IntegrationHttpMethod": "POST",
+                "Type": "AWS_PROXY",
+                "Uri": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":apigateway:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":lambda:path/2015-03-31/functions/",
+                      {
+                        "Fn::GetAtt": [
+                          "GetAllMenusLambdaFunction",
+                          "Arn"
+                        ]
+                      },
+                      "/invocations"
+                    ]
+                  ]
+                }
+              },
+              "MethodResponses": []
+            },
+            "DependsOn": [
+              "GetAllMenusLambdaPermissionApiGateway"
+            ]
+          },
+          "ApiGatewayMethodAdminNotificationsSendPost": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "HttpMethod": "POST",
+              "RequestParameters": {},
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAdminNotificationsSend"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              },
+              "ApiKeyRequired": false,
+              "AuthorizationType": "CUSTOM",
+              "AuthorizerId": {
+                "Ref": "AuthorizerApiGatewayAuthorizer"
+              },
+              "Integration": {
+                "IntegrationHttpMethod": "POST",
+                "Type": "AWS_PROXY",
+                "Uri": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":apigateway:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":lambda:path/2015-03-31/functions/",
+                      {
+                        "Fn::GetAtt": [
+                          "SendNotificationLambdaFunction",
+                          "Arn"
+                        ]
+                      },
+                      "/invocations"
+                    ]
+                  ]
+                }
+              },
+              "MethodResponses": []
+            },
+            "DependsOn": [
+              "AuthorizerApiGatewayAuthorizer"
+            ]
+          },
+          "ApiGatewayMethodAdminNotificationsLunchDashreadyPost": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "HttpMethod": "POST",
+              "RequestParameters": {},
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceAdminNotificationsLunchDashready"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              },
+              "ApiKeyRequired": false,
+              "AuthorizationType": "CUSTOM",
+              "AuthorizerId": {
+                "Ref": "AuthorizerApiGatewayAuthorizer"
+              },
+              "Integration": {
+                "IntegrationHttpMethod": "POST",
+                "Type": "AWS_PROXY",
+                "Uri": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":apigateway:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":lambda:path/2015-03-31/functions/",
+                      {
+                        "Fn::GetAtt": [
+                          "AlertLunchReadyLambdaFunction",
+                          "Arn"
+                        ]
+                      },
+                      "/invocations"
+                    ]
+                  ]
+                }
+              },
+              "MethodResponses": []
+            },
+            "DependsOn": [
+              "AuthorizerApiGatewayAuthorizer"
+            ]
+          },
+          "ApiGatewayMethodNotificationsMyDashnotificationsGet": {
+            "Type": "AWS::ApiGateway::Method",
+            "Properties": {
+              "HttpMethod": "GET",
+              "RequestParameters": {},
+              "ResourceId": {
+                "Ref": "ApiGatewayResourceNotificationsMyDashnotifications"
+              },
+              "RestApiId": {
+                "Ref": "ApiGatewayRestApi"
+              },
+              "ApiKeyRequired": false,
+              "AuthorizationType": "CUSTOM",
+              "AuthorizerId": {
+                "Ref": "AuthorizerApiGatewayAuthorizer"
+              },
+              "Integration": {
+                "IntegrationHttpMethod": "POST",
+                "Type": "AWS_PROXY",
+                "Uri": {
+                  "Fn::Join": [
+                    "",
+                    [
+                      "arn:",
+                      {
+                        "Ref": "AWS::Partition"
+                      },
+                      ":apigateway:",
+                      {
+                        "Ref": "AWS::Region"
+                      },
+                      ":lambda:path/2015-03-31/functions/",
+                      {
+                        "Fn::GetAtt": [
+                          "GetMyNotificationsLambdaFunction",
+                          "Arn"
+                        ]
+                      },
+                      "/invocations"
+                    ]
+                  ]
+                }
+              },
+              "MethodResponses": []
+            },
+            "DependsOn": [
+              "AuthorizerApiGatewayAuthorizer"
+            ]
+          },
           "AuthorizerApiGatewayAuthorizer": {
             "Type": "AWS::ApiGateway::Authorizer",
             "Properties": {
@@ -1312,7 +3171,7 @@
               "Type": "TOKEN"
             }
           },
-          "ApiGatewayDeployment1765726417162": {
+          "ApiGatewayDeployment1766078037734": {
             "Type": "AWS::ApiGateway::Deployment",
             "Properties": {
               "RestApiId": {
@@ -1323,17 +3182,34 @@
             "DependsOn": [
               "ApiGatewayMethodAuthLoginOptions",
               "ApiGatewayMethodAuthRegisterOptions",
+              "ApiGatewayMethodAuthVerifyOptions",
               "ApiGatewayMethodAuthStatusOptions",
               "ApiGatewayMethodUserProfileOptions",
               "ApiGatewayMethodOnboardingCreateOptions",
               "ApiGatewayMethodOnboardingOptionsOptions",
+              "ApiGatewayMethodAdminMenuOptions",
+              "ApiGatewayMethodAdminMenuMenuidVarOptions",
+              "ApiGatewayMethodMenuTodayOptions",
+              "ApiGatewayMethodMenuListOptions",
+              "ApiGatewayMethodAdminNotificationsSendOptions",
+              "ApiGatewayMethodAdminNotificationsLunchDashreadyOptions",
+              "ApiGatewayMethodNotificationsMyDashnotificationsOptions",
               "ApiGatewayMethodAuthLoginPost",
               "ApiGatewayMethodAuthRegisterPost",
+              "ApiGatewayMethodAuthVerifyPost",
               "ApiGatewayMethodAuthStatusGet",
               "ApiGatewayMethodUserProfileGet",
               "ApiGatewayMethodUserProfilePut",
               "ApiGatewayMethodOnboardingCreatePost",
-              "ApiGatewayMethodOnboardingOptionsGet"
+              "ApiGatewayMethodOnboardingOptionsGet",
+              "ApiGatewayMethodAdminMenuPost",
+              "ApiGatewayMethodAdminMenuMenuidVarPut",
+              "ApiGatewayMethodAdminMenuMenuidVarDelete",
+              "ApiGatewayMethodMenuTodayGet",
+              "ApiGatewayMethodMenuListGet",
+              "ApiGatewayMethodAdminNotificationsSendPost",
+              "ApiGatewayMethodAdminNotificationsLunchDashreadyPost",
+              "ApiGatewayMethodNotificationsMyDashnotificationsGet"
             ]
           },
           "LoginLambdaPermissionApiGateway": {
@@ -1379,6 +3255,43 @@
               "FunctionName": {
                 "Fn::GetAtt": [
                   "RegisterLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Action": "lambda:InvokeFunction",
+              "Principal": "apigateway.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":execute-api:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":",
+                    {
+                      "Ref": "ApiGatewayRestApi"
+                    },
+                    "/*/*"
+                  ]
+                ]
+              }
+            }
+          },
+          "VerifyLambdaPermissionApiGateway": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "VerifyLambdaFunction",
                   "Arn"
                 ]
               },
@@ -1632,10 +3545,393 @@
               }
             }
           },
+          "CreateMenuLambdaPermissionApiGateway": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "CreateMenuLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Action": "lambda:InvokeFunction",
+              "Principal": "apigateway.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":execute-api:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":",
+                    {
+                      "Ref": "ApiGatewayRestApi"
+                    },
+                    "/*/*"
+                  ]
+                ]
+              }
+            }
+          },
+          "UpdateMenuLambdaPermissionApiGateway": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "UpdateMenuLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Action": "lambda:InvokeFunction",
+              "Principal": "apigateway.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":execute-api:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":",
+                    {
+                      "Ref": "ApiGatewayRestApi"
+                    },
+                    "/*/*"
+                  ]
+                ]
+              }
+            }
+          },
+          "DeleteMenuLambdaPermissionApiGateway": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "DeleteMenuLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Action": "lambda:InvokeFunction",
+              "Principal": "apigateway.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":execute-api:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":",
+                    {
+                      "Ref": "ApiGatewayRestApi"
+                    },
+                    "/*/*"
+                  ]
+                ]
+              }
+            }
+          },
+          "GetTodayMenuLambdaPermissionApiGateway": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "GetTodayMenuLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Action": "lambda:InvokeFunction",
+              "Principal": "apigateway.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":execute-api:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":",
+                    {
+                      "Ref": "ApiGatewayRestApi"
+                    },
+                    "/*/*"
+                  ]
+                ]
+              }
+            }
+          },
+          "GetAllMenusLambdaPermissionApiGateway": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "GetAllMenusLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Action": "lambda:InvokeFunction",
+              "Principal": "apigateway.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":execute-api:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":",
+                    {
+                      "Ref": "ApiGatewayRestApi"
+                    },
+                    "/*/*"
+                  ]
+                ]
+              }
+            }
+          },
+          "SendNotificationLambdaPermissionApiGateway": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "SendNotificationLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Action": "lambda:InvokeFunction",
+              "Principal": "apigateway.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":execute-api:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":",
+                    {
+                      "Ref": "ApiGatewayRestApi"
+                    },
+                    "/*/*"
+                  ]
+                ]
+              }
+            }
+          },
+          "AlertLunchReadyLambdaPermissionApiGateway": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "AlertLunchReadyLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Action": "lambda:InvokeFunction",
+              "Principal": "apigateway.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":execute-api:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":",
+                    {
+                      "Ref": "ApiGatewayRestApi"
+                    },
+                    "/*/*"
+                  ]
+                ]
+              }
+            }
+          },
+          "GetMyNotificationsLambdaPermissionApiGateway": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "GetMyNotificationsLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Action": "lambda:InvokeFunction",
+              "Principal": "apigateway.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    ":execute-api:",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    ":",
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    ":",
+                    {
+                      "Ref": "ApiGatewayRestApi"
+                    },
+                    "/*/*"
+                  ]
+                ]
+              }
+            }
+          },
+          "CafetariadevhandleCustomEventsrule1EventBridgeRule": {
+            "Type": "AWS::Events::Rule",
+            "Properties": {
+              "EventPattern": {
+                "source": [
+                  "cafetaria.admin"
+                ],
+                "detail-type": [
+                  "MenuPublished",
+                  "LunchReady",
+                  "SpecialAnnouncement"
+                ]
+              },
+              "Name": "cafetaria-dev-handleCustomEvents-rule-1",
+              "State": "ENABLED",
+              "Targets": [
+                {
+                  "Arn": {
+                    "Fn::GetAtt": [
+                      "HandleCustomEventsLambdaFunction",
+                      "Arn"
+                    ]
+                  },
+                  "Id": "cafetaria-dev-handleCustomEvents-rule-1-target"
+                }
+              ]
+            }
+          },
+          "HandleCustomEventsEventBridgeLambdaPermission1": {
+            "Type": "AWS::Lambda::Permission",
+            "Properties": {
+              "Action": "lambda:InvokeFunction",
+              "FunctionName": {
+                "$ref": "$[\"service\"][\"provider\"][\"compiledCloudFormationTemplate\"][\"Resources\"][\"CafetariadevhandleCustomEventsrule1EventBridgeRule\"][\"Properties\"][\"Targets\"][0][\"Arn\"]"
+              },
+              "Principal": "events.amazonaws.com",
+              "SourceArn": {
+                "Fn::Join": [
+                  ":",
+                  [
+                    "arn",
+                    {
+                      "Ref": "AWS::Partition"
+                    },
+                    "events",
+                    {
+                      "Ref": "AWS::Region"
+                    },
+                    {
+                      "Ref": "AWS::AccountId"
+                    },
+                    {
+                      "Fn::Join": [
+                        "/",
+                        [
+                          "rule",
+                          "cafetaria-dev-handleCustomEvents-rule-1"
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            }
+          },
+          "ProcessNotificationQueueEventSourceMappingSQSNotificationsQueue": {
+            "Type": "AWS::Lambda::EventSourceMapping",
+            "DependsOn": [
+              "IamRoleLambdaExecution"
+            ],
+            "Properties": {
+              "BatchSize": 10,
+              "EventSourceArn": {
+                "Fn::GetAtt": [
+                  "NotificationsQueue",
+                  "Arn"
+                ]
+              },
+              "FunctionName": {
+                "Fn::GetAtt": [
+                  "ProcessNotificationQueueLambdaFunction",
+                  "Arn"
+                ]
+              },
+              "Enabled": true
+            }
+          },
           "UsersTable": {
             "Type": "AWS::DynamoDB::Table",
             "Properties": {
-              "TableName": "cafetaria-backend-users-dev",
+              "TableName": "cafetaria-users-dev",
               "BillingMode": "PAY_PER_REQUEST",
               "AttributeDefinitions": [
                 {
@@ -1650,85 +3946,421 @@
                 }
               ]
             }
+          },
+          "MenusTable": {
+            "Type": "AWS::DynamoDB::Table",
+            "Properties": {
+              "TableName": "cafetaria-menus-dev",
+              "BillingMode": "PAY_PER_REQUEST",
+              "AttributeDefinitions": [
+                {
+                  "AttributeName": "id",
+                  "AttributeType": "S"
+                },
+                {
+                  "AttributeName": "date",
+                  "AttributeType": "S"
+                },
+                {
+                  "AttributeName": "status",
+                  "AttributeType": "S"
+                }
+              ],
+              "KeySchema": [
+                {
+                  "AttributeName": "id",
+                  "KeyType": "HASH"
+                }
+              ],
+              "GlobalSecondaryIndexes": [
+                {
+                  "IndexName": "date-index",
+                  "KeySchema": [
+                    {
+                      "AttributeName": "date",
+                      "KeyType": "HASH"
+                    }
+                  ],
+                  "Projection": {
+                    "ProjectionType": "ALL"
+                  }
+                },
+                {
+                  "IndexName": "status-index",
+                  "KeySchema": [
+                    {
+                      "AttributeName": "status",
+                      "KeyType": "HASH"
+                    },
+                    {
+                      "AttributeName": "date",
+                      "KeyType": "RANGE"
+                    }
+                  ],
+                  "Projection": {
+                    "ProjectionType": "ALL"
+                  }
+                }
+              ]
+            }
+          },
+          "VotesTable": {
+            "Type": "AWS::DynamoDB::Table",
+            "Properties": {
+              "TableName": "cafetaria-votes-dev",
+              "BillingMode": "PAY_PER_REQUEST",
+              "AttributeDefinitions": [
+                {
+                  "AttributeName": "id",
+                  "AttributeType": "S"
+                },
+                {
+                  "AttributeName": "userId",
+                  "AttributeType": "S"
+                },
+                {
+                  "AttributeName": "menuId",
+                  "AttributeType": "S"
+                }
+              ],
+              "KeySchema": [
+                {
+                  "AttributeName": "id",
+                  "KeyType": "HASH"
+                }
+              ],
+              "GlobalSecondaryIndexes": [
+                {
+                  "IndexName": "userId-index",
+                  "KeySchema": [
+                    {
+                      "AttributeName": "userId",
+                      "KeyType": "HASH"
+                    }
+                  ],
+                  "Projection": {
+                    "ProjectionType": "ALL"
+                  }
+                },
+                {
+                  "IndexName": "menuId-index",
+                  "KeySchema": [
+                    {
+                      "AttributeName": "menuId",
+                      "KeyType": "HASH"
+                    }
+                  ],
+                  "Projection": {
+                    "ProjectionType": "ALL"
+                  }
+                }
+              ]
+            }
+          },
+          "NotificationsTable": {
+            "Type": "AWS::DynamoDB::Table",
+            "Properties": {
+              "TableName": "cafetaria-notifications-dev",
+              "BillingMode": "PAY_PER_REQUEST",
+              "AttributeDefinitions": [
+                {
+                  "AttributeName": "id",
+                  "AttributeType": "S"
+                },
+                {
+                  "AttributeName": "userId",
+                  "AttributeType": "S"
+                },
+                {
+                  "AttributeName": "createdAt",
+                  "AttributeType": "S"
+                }
+              ],
+              "KeySchema": [
+                {
+                  "AttributeName": "id",
+                  "KeyType": "HASH"
+                }
+              ],
+              "GlobalSecondaryIndexes": [
+                {
+                  "IndexName": "userId-createdAt-index",
+                  "KeySchema": [
+                    {
+                      "AttributeName": "userId",
+                      "KeyType": "HASH"
+                    },
+                    {
+                      "AttributeName": "createdAt",
+                      "KeyType": "RANGE"
+                    }
+                  ],
+                  "Projection": {
+                    "ProjectionType": "ALL"
+                  }
+                }
+              ]
+            }
+          },
+          "CafetariaNotificationsTopic": {
+            "Type": "AWS::SNS::Topic",
+            "Properties": {
+              "TopicName": "cafetaria-notifications-dev",
+              "DisplayName": "Cafetaria Notifications"
+            }
+          },
+          "NotificationsQueue": {
+            "Type": "AWS::SQS::Queue",
+            "Properties": {
+              "QueueName": "cafetaria-notifications-queue-dev",
+              "VisibilityTimeout": 300,
+              "MessageRetentionPeriod": 1209600,
+              "RedrivePolicy": {
+                "deadLetterTargetArn": {
+                  "Fn::GetAtt": [
+                    "NotificationsDeadLetterQueue",
+                    "Arn"
+                  ]
+                },
+                "maxReceiveCount": 3
+              }
+            }
+          },
+          "NotificationsDeadLetterQueue": {
+            "Type": "AWS::SQS::Queue",
+            "Properties": {
+              "QueueName": "cafetaria-notifications-dlq-dev",
+              "MessageRetentionPeriod": 1209600
+            }
+          },
+          "NotificationsQueueSubscription": {
+            "Type": "AWS::SNS::Subscription",
+            "Properties": {
+              "Protocol": "sqs",
+              "TopicArn": {
+                "Ref": "CafetariaNotificationsTopic"
+              },
+              "Endpoint": {
+                "Fn::GetAtt": [
+                  "NotificationsQueue",
+                  "Arn"
+                ]
+              }
+            }
+          },
+          "NotificationsQueuePolicy": {
+            "Type": "AWS::SQS::QueuePolicy",
+            "Properties": {
+              "Queues": [
+                {
+                  "Ref": "NotificationsQueue"
+                }
+              ],
+              "PolicyDocument": {
+                "Statement": [
+                  {
+                    "Effect": "Allow",
+                    "Principal": {
+                      "Service": "sns.amazonaws.com"
+                    },
+                    "Action": "sqs:SendMessage",
+                    "Resource": {
+                      "Fn::GetAtt": [
+                        "NotificationsQueue",
+                        "Arn"
+                      ]
+                    },
+                    "Condition": {
+                      "ArnEquals": {
+                        "aws:SourceArn": {
+                          "Ref": "CafetariaNotificationsTopic"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
           }
         },
         "Outputs": {
           "ServerlessDeploymentBucketName": {
-            "Value": "serverless-framework-deployments-us-east-1-b4c176f9-8659",
+            "Value": {
+              "Ref": "ServerlessDeploymentBucket"
+            },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-ServerlessDeploymentBucketName"
+              "Name": "sls-cafetaria-dev-ServerlessDeploymentBucketName"
             }
           },
           "AuthorizerLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "AuthorizerLambdaVersionGHoqYLIHbaUMTQKn5wgduOPru809aSazrvGBTX6Tps"
+              "Ref": "AuthorizerLambdaVersionhqeZ7gz6FJg8OvA1Wt62DoPJqNFwl6EJvCLAVOXZk"
             },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-AuthorizerLambdaFunctionQualifiedArn"
+              "Name": "sls-cafetaria-dev-AuthorizerLambdaFunctionQualifiedArn"
             }
           },
           "LoginLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "LoginLambdaVersionMjZzdfWfeadok9k4sVZNgR4ANQDgMAYegd81PbKXvas"
+              "Ref": "LoginLambdaVersionXKW1l3mlzXkenn5uduqPruWzsohAEFRt0M4kaBcVKvE"
             },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-LoginLambdaFunctionQualifiedArn"
+              "Name": "sls-cafetaria-dev-LoginLambdaFunctionQualifiedArn"
             }
           },
           "RegisterLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "RegisterLambdaVersion5sJabWk3z5dNl9T07k74uPk35HXHdWY8p9pKF8oz2x8"
+              "Ref": "RegisterLambdaVersionmLSvZKQEdMHTqJ7DRwN40FNGmOOL7HjlLoov0OXUdE"
             },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-RegisterLambdaFunctionQualifiedArn"
+              "Name": "sls-cafetaria-dev-RegisterLambdaFunctionQualifiedArn"
+            }
+          },
+          "VerifyLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "VerifyLambdaVersion18zGHqm4Sordnzm78KmxFqNzlazgbgU7Ccajq20VIM"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-VerifyLambdaFunctionQualifiedArn"
             }
           },
           "StatusLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "StatusLambdaVersionYiRKfvWJRzAgIiYu0iPgx0BL0MszlfgAD6DSwhgBysA"
+              "Ref": "StatusLambdaVersionK8K6kJTKNx0ay5mgvF5rYgbGtnz2HQNMGKxQWSBtzE"
             },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-StatusLambdaFunctionQualifiedArn"
+              "Name": "sls-cafetaria-dev-StatusLambdaFunctionQualifiedArn"
             }
           },
           "GetProfileLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "GetProfileLambdaVersionT4g4c8CqLaaf3V7iNbLEZjTZAuwWbBzefKK4BviIw"
+              "Ref": "GetProfileLambdaVersionLMz1EhwwUX5j6xa3MyCMZxSsMuVQb6VuQlveDBHi6SQ"
             },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-GetProfileLambdaFunctionQualifiedArn"
+              "Name": "sls-cafetaria-dev-GetProfileLambdaFunctionQualifiedArn"
             }
           },
           "UpdateProfileLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "UpdateProfileLambdaVersionRjubEavrXlSv562ZPZTdAP3u5kmITkVBHaVVSFGS2g"
+              "Ref": "UpdateProfileLambdaVersiongvEMCjE7aLOMxx9Mq6XyWlEM6nT9PBzEs1w0RA5Y"
             },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-UpdateProfileLambdaFunctionQualifiedArn"
+              "Name": "sls-cafetaria-dev-UpdateProfileLambdaFunctionQualifiedArn"
             }
           },
           "OnboardingCreateLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "OnboardingCreateLambdaVersion2v8gfQH1BqtCDXWX2CjwxbhDtsQ8W7xqLuUeKzalg"
+              "Ref": "OnboardingCreateLambdaVersion9GF4AlQt09gwqES6zoTDy1tEUrhPPcqfMJ7Ph8KXs"
             },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-OnboardingCreateLambdaFunctionQualifiedArn"
+              "Name": "sls-cafetaria-dev-OnboardingCreateLambdaFunctionQualifiedArn"
             }
           },
           "OnboardingOptionsLambdaFunctionQualifiedArn": {
             "Description": "Current Lambda function version",
             "Value": {
-              "Ref": "OnboardingOptionsLambdaVersionzOzZXcqUCF2izf1x9AqSo6Jc7XLRBqJ50S1vqgSmaY"
+              "Ref": "OnboardingOptionsLambdaVersionwqBvXzuX0aKKBl3yKQrbux9u5L38WAGLSbC0kvUJjiY"
             },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-OnboardingOptionsLambdaFunctionQualifiedArn"
+              "Name": "sls-cafetaria-dev-OnboardingOptionsLambdaFunctionQualifiedArn"
+            }
+          },
+          "CreateMenuLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "CreateMenuLambdaVersion31nfdrs9KNmolg7omyW41dPIMBhA3nTzdG9ses0hA"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-CreateMenuLambdaFunctionQualifiedArn"
+            }
+          },
+          "UpdateMenuLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "UpdateMenuLambdaVersionhnFlFMrcbL60nDDk9Y5qV4aYAV2BThmjhYsFhRWPM"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-UpdateMenuLambdaFunctionQualifiedArn"
+            }
+          },
+          "DeleteMenuLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "DeleteMenuLambdaVersionJZ2lH8golQYrYcPNU4gDZOOqdQXkNOP8Eq9Me2hG7c"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-DeleteMenuLambdaFunctionQualifiedArn"
+            }
+          },
+          "GetTodayMenuLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "GetTodayMenuLambdaVersioncyl3eobwrNAx1fQzHX3tk19SkPOkG3vXPIWRTSpyTa0"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-GetTodayMenuLambdaFunctionQualifiedArn"
+            }
+          },
+          "GetAllMenusLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "GetAllMenusLambdaVersionvgYNVAh5AiS5dFgqxEI8ZHKkF2L5bsg3op2xOWTAoG4"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-GetAllMenusLambdaFunctionQualifiedArn"
+            }
+          },
+          "SendNotificationLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "SendNotificationLambdaVersionG7EcrNUqOWONCelsQPkWfZbxQ9CDDzWwFyINnAgZiM"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-SendNotificationLambdaFunctionQualifiedArn"
+            }
+          },
+          "AlertLunchReadyLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "AlertLunchReadyLambdaVersionWBxPDpqK02LRt8Kga7pFuFzahrczqXzRFmXKdhpCanE"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-AlertLunchReadyLambdaFunctionQualifiedArn"
+            }
+          },
+          "ProcessNotificationQueueLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "ProcessNotificationQueueLambdaVersion1p0OUBwbgjFMcx9BkVeRpYSQ3nH2552y7KR9snYaI"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-ProcessNotificationQueueLambdaFunctionQualifiedArn"
+            }
+          },
+          "HandleCustomEventsLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "HandleCustomEventsLambdaVersionY7JKFPzKlGYXbL53eCOUkzbHffb2av5tYT23Av55Ws"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-HandleCustomEventsLambdaFunctionQualifiedArn"
+            }
+          },
+          "GetMyNotificationsLambdaFunctionQualifiedArn": {
+            "Description": "Current Lambda function version",
+            "Value": {
+              "Ref": "GetMyNotificationsLambdaVersionRvz2Dq5OUWygerLpASMVABYrjRStteKmsN2Bh03KI"
+            },
+            "Export": {
+              "Name": "sls-cafetaria-dev-GetMyNotificationsLambdaFunctionQualifiedArn"
             }
           },
           "ServiceEndpoint": {
@@ -1754,7 +4386,89 @@
               ]
             },
             "Export": {
-              "Name": "sls-cafetaria-backend-dev-ServiceEndpoint"
+              "Name": "sls-cafetaria-dev-ServiceEndpoint"
+            }
+          }
+        }
+      },
+      "coreCloudFormationTemplate": {
+        "AWSTemplateFormatVersion": "2010-09-09",
+        "Description": "The AWS CloudFormation template for this Serverless application",
+        "Resources": {
+          "ServerlessDeploymentBucket": {
+            "Type": "AWS::S3::Bucket",
+            "Properties": {
+              "BucketEncryption": {
+                "ServerSideEncryptionConfiguration": [
+                  {
+                    "ServerSideEncryptionByDefault": {
+                      "SSEAlgorithm": "AES256"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "ServerlessDeploymentBucketPolicy": {
+            "Type": "AWS::S3::BucketPolicy",
+            "Properties": {
+              "Bucket": {
+                "Ref": "ServerlessDeploymentBucket"
+              },
+              "PolicyDocument": {
+                "Statement": [
+                  {
+                    "Action": "s3:*",
+                    "Effect": "Deny",
+                    "Principal": "*",
+                    "Resource": [
+                      {
+                        "Fn::Join": [
+                          "",
+                          [
+                            "arn:",
+                            {
+                              "Ref": "AWS::Partition"
+                            },
+                            ":s3:::",
+                            {
+                              "Ref": "ServerlessDeploymentBucket"
+                            },
+                            "/*"
+                          ]
+                        ]
+                      },
+                      {
+                        "Fn::Join": [
+                          "",
+                          [
+                            "arn:",
+                            {
+                              "Ref": "AWS::Partition"
+                            },
+                            ":s3:::",
+                            {
+                              "Ref": "ServerlessDeploymentBucket"
+                            }
+                          ]
+                        ]
+                      }
+                    ],
+                    "Condition": {
+                      "Bool": {
+                        "aws:SecureTransport": false
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "Outputs": {
+          "ServerlessDeploymentBucketName": {
+            "Value": {
+              "Ref": "ServerlessDeploymentBucket"
             }
           }
         }
@@ -1774,13 +4488,13 @@
           "COGNITO_REGION": "us-east-1"
         },
         "events": [],
-        "name": "cafetaria-backend-dev-authorizer",
+        "name": "cafetaria-dev-authorizer",
         "package": {},
         "memory": 512,
         "timeout": 30,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "AuthorizerLambdaVersionGHoqYLIHbaUMTQKn5wgduOPru809aSazrvGBTX6Tps"
+        "versionLogicalId": "AuthorizerLambdaVersionhqeZ7gz6FJg8OvA1Wt62DoPJqNFwl6EJvCLAVOXZk"
       },
       "login": {
         "handler": "lambda/auth/login.post",
@@ -1790,28 +4504,33 @@
               "path": "auth/login",
               "method": "post",
               "cors": {
-                "origin": "http://localhost:5173",
+                "origin": "*",
                 "methods": [
                   "OPTIONS",
                   "POST"
                 ],
                 "headers": [
                   "Content-Type",
-                  "Authorization"
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
                 ],
-                "allowCredentials": true
+                "allowCredentials": false
               },
               "integration": "AWS_PROXY"
             }
           }
         ],
-        "name": "cafetaria-backend-dev-login",
+        "name": "cafetaria-dev-login",
         "package": {},
         "memory": 512,
         "timeout": 30,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "LoginLambdaVersionMjZzdfWfeadok9k4sVZNgR4ANQDgMAYegd81PbKXvas"
+        "versionLogicalId": "LoginLambdaVersionXKW1l3mlzXkenn5uduqPruWzsohAEFRt0M4kaBcVKvE"
       },
       "register": {
         "handler": "lambda/auth/register.post",
@@ -1821,28 +4540,69 @@
               "path": "auth/register",
               "method": "post",
               "cors": {
-                "origin": "http://localhost:5173",
+                "origin": "*",
                 "methods": [
                   "OPTIONS",
                   "POST"
                 ],
                 "headers": [
                   "Content-Type",
-                  "Authorization"
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
                 ],
-                "allowCredentials": true
+                "allowCredentials": false
               },
               "integration": "AWS_PROXY"
             }
           }
         ],
-        "name": "cafetaria-backend-dev-register",
+        "name": "cafetaria-dev-register",
         "package": {},
         "memory": 512,
         "timeout": 30,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "RegisterLambdaVersion5sJabWk3z5dNl9T07k74uPk35HXHdWY8p9pKF8oz2x8"
+        "versionLogicalId": "RegisterLambdaVersionmLSvZKQEdMHTqJ7DRwN40FNGmOOL7HjlLoov0OXUdE"
+      },
+      "verify": {
+        "handler": "lambda/auth/verify.post",
+        "events": [
+          {
+            "http": {
+              "path": "auth/verify",
+              "method": "post",
+              "cors": {
+                "origin": "*",
+                "methods": [
+                  "OPTIONS",
+                  "POST"
+                ],
+                "headers": [
+                  "Content-Type",
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
+                ],
+                "allowCredentials": false
+              },
+              "integration": "AWS_PROXY"
+            }
+          }
+        ],
+        "name": "cafetaria-dev-verify",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "VerifyLambdaVersion18zGHqm4Sordnzm78KmxFqNzlazgbgU7Ccajq20VIM"
       },
       "status": {
         "handler": "lambda/auth/status.get",
@@ -1863,28 +4623,33 @@
                 "claims": []
               },
               "cors": {
-                "origin": "http://localhost:5173",
+                "origin": "*",
                 "methods": [
                   "OPTIONS",
                   "GET"
                 ],
                 "headers": [
                   "Content-Type",
-                  "Authorization"
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
                 ],
-                "allowCredentials": true
+                "allowCredentials": false
               },
               "integration": "AWS_PROXY"
             }
           }
         ],
-        "name": "cafetaria-backend-dev-status",
+        "name": "cafetaria-dev-status",
         "package": {},
         "memory": 512,
         "timeout": 30,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "StatusLambdaVersionYiRKfvWJRzAgIiYu0iPgx0BL0MszlfgAD6DSwhgBysA"
+        "versionLogicalId": "StatusLambdaVersionK8K6kJTKNx0ay5mgvF5rYgbGtnz2HQNMGKxQWSBtzE"
       },
       "getProfile": {
         "handler": "lambda/user/profile.get",
@@ -1905,28 +4670,33 @@
                 "claims": []
               },
               "cors": {
-                "origin": "http://localhost:5173",
+                "origin": "*",
                 "methods": [
                   "OPTIONS",
                   "GET"
                 ],
                 "headers": [
                   "Content-Type",
-                  "Authorization"
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
                 ],
-                "allowCredentials": true
+                "allowCredentials": false
               },
               "integration": "AWS_PROXY"
             }
           }
         ],
-        "name": "cafetaria-backend-dev-getProfile",
+        "name": "cafetaria-dev-getProfile",
         "package": {},
         "memory": 512,
         "timeout": 30,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "GetProfileLambdaVersionT4g4c8CqLaaf3V7iNbLEZjTZAuwWbBzefKK4BviIw"
+        "versionLogicalId": "GetProfileLambdaVersionLMz1EhwwUX5j6xa3MyCMZxSsMuVQb6VuQlveDBHi6SQ"
       },
       "updateProfile": {
         "handler": "lambda/user/profileput.put",
@@ -1947,28 +4717,33 @@
                 "claims": []
               },
               "cors": {
-                "origin": "http://localhost:5173",
+                "origin": "*",
                 "methods": [
                   "OPTIONS",
                   "PUT"
                 ],
                 "headers": [
                   "Content-Type",
-                  "Authorization"
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
                 ],
-                "allowCredentials": true
+                "allowCredentials": false
               },
               "integration": "AWS_PROXY"
             }
           }
         ],
-        "name": "cafetaria-backend-dev-updateProfile",
+        "name": "cafetaria-dev-updateProfile",
         "package": {},
         "memory": 512,
         "timeout": 30,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "UpdateProfileLambdaVersionRjubEavrXlSv562ZPZTdAP3u5kmITkVBHaVVSFGS2g"
+        "versionLogicalId": "UpdateProfileLambdaVersiongvEMCjE7aLOMxx9Mq6XyWlEM6nT9PBzEs1w0RA5Y"
       },
       "onboardingCreate": {
         "handler": "lambda/onboarding/create.post",
@@ -1989,28 +4764,33 @@
                 "claims": []
               },
               "cors": {
-                "origin": "http://localhost:5173",
+                "origin": "*",
                 "methods": [
                   "OPTIONS",
                   "POST"
                 ],
                 "headers": [
                   "Content-Type",
-                  "Authorization"
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
                 ],
-                "allowCredentials": true
+                "allowCredentials": false
               },
               "integration": "AWS_PROXY"
             }
           }
         ],
-        "name": "cafetaria-backend-dev-onboardingCreate",
+        "name": "cafetaria-dev-onboardingCreate",
         "package": {},
         "memory": 512,
         "timeout": 30,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "OnboardingCreateLambdaVersion2v8gfQH1BqtCDXWX2CjwxbhDtsQ8W7xqLuUeKzalg"
+        "versionLogicalId": "OnboardingCreateLambdaVersion9GF4AlQt09gwqES6zoTDy1tEUrhPPcqfMJ7Ph8KXs"
       },
       "onboardingOptions": {
         "handler": "lambda/onboarding/options.get",
@@ -2020,28 +4800,426 @@
               "path": "onboarding/options",
               "method": "get",
               "cors": {
-                "origin": "http://localhost:5173",
+                "origin": "*",
                 "methods": [
                   "OPTIONS",
                   "GET"
                 ],
                 "headers": [
                   "Content-Type",
-                  "Authorization"
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
                 ],
-                "allowCredentials": true
+                "allowCredentials": false
               },
               "integration": "AWS_PROXY"
             }
           }
         ],
-        "name": "cafetaria-backend-dev-onboardingOptions",
+        "name": "cafetaria-dev-onboardingOptions",
         "package": {},
         "memory": 512,
         "timeout": 30,
         "runtime": "nodejs18.x",
         "vpc": {},
-        "versionLogicalId": "OnboardingOptionsLambdaVersionzOzZXcqUCF2izf1x9AqSo6Jc7XLRBqJ50S1vqgSmaY"
+        "versionLogicalId": "OnboardingOptionsLambdaVersionwqBvXzuX0aKKBl3yKQrbux9u5L38WAGLSbC0kvUJjiY"
+      },
+      "createMenu": {
+        "handler": "lambda/admin/menu/create.post",
+        "events": [
+          {
+            "http": {
+              "path": "admin/menu",
+              "method": "post",
+              "authorizer": {
+                "type": "token",
+                "name": "authorizer",
+                "arn": {
+                  "$ref": "$[\"service\"][\"provider\"][\"compiledCloudFormationTemplate\"][\"Resources\"][\"AuthorizerLambdaPermissionApiGateway\"][\"Properties\"][\"FunctionName\"]"
+                },
+                "managedExternally": false,
+                "resultTtlInSeconds": 300,
+                "identitySource": "method.request.header.Authorization",
+                "claims": []
+              },
+              "cors": {
+                "origin": "*",
+                "methods": [
+                  "OPTIONS",
+                  "POST"
+                ],
+                "headers": [
+                  "Content-Type",
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
+                ],
+                "allowCredentials": false
+              },
+              "integration": "AWS_PROXY"
+            }
+          }
+        ],
+        "name": "cafetaria-dev-createMenu",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "CreateMenuLambdaVersion31nfdrs9KNmolg7omyW41dPIMBhA3nTzdG9ses0hA"
+      },
+      "updateMenu": {
+        "handler": "lambda/admin/menu/update.put",
+        "events": [
+          {
+            "http": {
+              "path": "admin/menu/{menuId}",
+              "method": "put",
+              "authorizer": {
+                "type": "token",
+                "name": "authorizer",
+                "arn": {
+                  "$ref": "$[\"service\"][\"provider\"][\"compiledCloudFormationTemplate\"][\"Resources\"][\"AuthorizerLambdaPermissionApiGateway\"][\"Properties\"][\"FunctionName\"]"
+                },
+                "managedExternally": false,
+                "resultTtlInSeconds": 300,
+                "identitySource": "method.request.header.Authorization",
+                "claims": []
+              },
+              "cors": {
+                "origin": "*",
+                "methods": [
+                  "OPTIONS",
+                  "PUT"
+                ],
+                "headers": [
+                  "Content-Type",
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
+                ],
+                "allowCredentials": false
+              },
+              "integration": "AWS_PROXY"
+            }
+          }
+        ],
+        "name": "cafetaria-dev-updateMenu",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "UpdateMenuLambdaVersionhnFlFMrcbL60nDDk9Y5qV4aYAV2BThmjhYsFhRWPM"
+      },
+      "deleteMenu": {
+        "handler": "lambda/admin/menu/delete.delete",
+        "events": [
+          {
+            "http": {
+              "path": "admin/menu/{menuId}",
+              "method": "delete",
+              "authorizer": {
+                "type": "token",
+                "name": "authorizer",
+                "arn": {
+                  "$ref": "$[\"service\"][\"provider\"][\"compiledCloudFormationTemplate\"][\"Resources\"][\"AuthorizerLambdaPermissionApiGateway\"][\"Properties\"][\"FunctionName\"]"
+                },
+                "managedExternally": false,
+                "resultTtlInSeconds": 300,
+                "identitySource": "method.request.header.Authorization",
+                "claims": []
+              },
+              "cors": {
+                "origin": "*",
+                "methods": [
+                  "OPTIONS",
+                  "DELETE"
+                ],
+                "headers": [
+                  "Content-Type",
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
+                ],
+                "allowCredentials": false
+              },
+              "integration": "AWS_PROXY"
+            }
+          }
+        ],
+        "name": "cafetaria-dev-deleteMenu",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "DeleteMenuLambdaVersionJZ2lH8golQYrYcPNU4gDZOOqdQXkNOP8Eq9Me2hG7c"
+      },
+      "getTodayMenu": {
+        "handler": "lambda/menu/today.get",
+        "events": [
+          {
+            "http": {
+              "path": "menu/today",
+              "method": "get",
+              "cors": {
+                "origin": "*",
+                "methods": [
+                  "OPTIONS",
+                  "GET"
+                ],
+                "headers": [
+                  "Content-Type",
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
+                ],
+                "allowCredentials": false
+              },
+              "integration": "AWS_PROXY"
+            }
+          }
+        ],
+        "name": "cafetaria-dev-getTodayMenu",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "GetTodayMenuLambdaVersioncyl3eobwrNAx1fQzHX3tk19SkPOkG3vXPIWRTSpyTa0"
+      },
+      "getAllMenus": {
+        "handler": "lambda/menu/list.get",
+        "events": [
+          {
+            "http": {
+              "path": "menu/list",
+              "method": "get",
+              "cors": {
+                "origin": "*",
+                "methods": [
+                  "OPTIONS",
+                  "GET"
+                ],
+                "headers": [
+                  "Content-Type",
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
+                ],
+                "allowCredentials": false
+              },
+              "integration": "AWS_PROXY"
+            }
+          }
+        ],
+        "name": "cafetaria-dev-getAllMenus",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "GetAllMenusLambdaVersionvgYNVAh5AiS5dFgqxEI8ZHKkF2L5bsg3op2xOWTAoG4"
+      },
+      "sendNotification": {
+        "handler": "lambda/admin/notifications/send.post",
+        "events": [
+          {
+            "http": {
+              "path": "admin/notifications/send",
+              "method": "post",
+              "authorizer": {
+                "type": "token",
+                "name": "authorizer",
+                "arn": {
+                  "$ref": "$[\"service\"][\"provider\"][\"compiledCloudFormationTemplate\"][\"Resources\"][\"AuthorizerLambdaPermissionApiGateway\"][\"Properties\"][\"FunctionName\"]"
+                },
+                "managedExternally": false,
+                "resultTtlInSeconds": 300,
+                "identitySource": "method.request.header.Authorization",
+                "claims": []
+              },
+              "cors": {
+                "origin": "*",
+                "methods": [
+                  "OPTIONS",
+                  "POST"
+                ],
+                "headers": [
+                  "Content-Type",
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
+                ],
+                "allowCredentials": false
+              },
+              "integration": "AWS_PROXY"
+            }
+          }
+        ],
+        "name": "cafetaria-dev-sendNotification",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "SendNotificationLambdaVersionG7EcrNUqOWONCelsQPkWfZbxQ9CDDzWwFyINnAgZiM"
+      },
+      "alertLunchReady": {
+        "handler": "lambda/admin/notifications/lunch-ready.post",
+        "events": [
+          {
+            "http": {
+              "path": "admin/notifications/lunch-ready",
+              "method": "post",
+              "authorizer": {
+                "type": "token",
+                "name": "authorizer",
+                "arn": {
+                  "$ref": "$[\"service\"][\"provider\"][\"compiledCloudFormationTemplate\"][\"Resources\"][\"AuthorizerLambdaPermissionApiGateway\"][\"Properties\"][\"FunctionName\"]"
+                },
+                "managedExternally": false,
+                "resultTtlInSeconds": 300,
+                "identitySource": "method.request.header.Authorization",
+                "claims": []
+              },
+              "cors": {
+                "origin": "*",
+                "methods": [
+                  "OPTIONS",
+                  "POST"
+                ],
+                "headers": [
+                  "Content-Type",
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
+                ],
+                "allowCredentials": false
+              },
+              "integration": "AWS_PROXY"
+            }
+          }
+        ],
+        "name": "cafetaria-dev-alertLunchReady",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "AlertLunchReadyLambdaVersionWBxPDpqK02LRt8Kga7pFuFzahrczqXzRFmXKdhpCanE"
+      },
+      "processNotificationQueue": {
+        "handler": "lambda/notifications/process-queue.handler",
+        "events": [
+          {
+            "sqs": {
+              "arn": {
+                "$ref": "$[\"service\"][\"provider\"][\"compiledCloudFormationTemplate\"][\"Resources\"][\"IamRoleLambdaExecution\"][\"Properties\"][\"Policies\"][0][\"PolicyDocument\"][\"Statement\"][6][\"Resource\"][0]"
+              },
+              "batchSize": 10
+            }
+          }
+        ],
+        "name": "cafetaria-dev-processNotificationQueue",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "ProcessNotificationQueueLambdaVersion1p0OUBwbgjFMcx9BkVeRpYSQ3nH2552y7KR9snYaI"
+      },
+      "handleCustomEvents": {
+        "handler": "lambda/notifications/event-handler.handler",
+        "events": [
+          {
+            "eventBridge": {
+              "pattern": {
+                "$ref": "$[\"service\"][\"provider\"][\"compiledCloudFormationTemplate\"][\"Resources\"][\"CafetariadevhandleCustomEventsrule1EventBridgeRule\"][\"Properties\"][\"EventPattern\"]"
+              }
+            }
+          }
+        ],
+        "name": "cafetaria-dev-handleCustomEvents",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "HandleCustomEventsLambdaVersionY7JKFPzKlGYXbL53eCOUkzbHffb2av5tYT23Av55Ws"
+      },
+      "getMyNotifications": {
+        "handler": "lambda/notifications/my-notifications.get",
+        "events": [
+          {
+            "http": {
+              "path": "notifications/my-notifications",
+              "method": "get",
+              "authorizer": {
+                "type": "token",
+                "name": "authorizer",
+                "arn": {
+                  "$ref": "$[\"service\"][\"provider\"][\"compiledCloudFormationTemplate\"][\"Resources\"][\"AuthorizerLambdaPermissionApiGateway\"][\"Properties\"][\"FunctionName\"]"
+                },
+                "managedExternally": false,
+                "resultTtlInSeconds": 300,
+                "identitySource": "method.request.header.Authorization",
+                "claims": []
+              },
+              "cors": {
+                "origin": "*",
+                "methods": [
+                  "OPTIONS",
+                  "GET"
+                ],
+                "headers": [
+                  "Content-Type",
+                  "X-Amz-Date",
+                  "Authorization",
+                  "X-Api-Key",
+                  "X-Amz-Security-Token",
+                  "X-Amz-User-Agent",
+                  "X-Amzn-Trace-Id"
+                ],
+                "allowCredentials": false
+              },
+              "integration": "AWS_PROXY"
+            }
+          }
+        ],
+        "name": "cafetaria-dev-getMyNotifications",
+        "package": {},
+        "memory": 512,
+        "timeout": 30,
+        "runtime": "nodejs18.x",
+        "vpc": {},
+        "versionLogicalId": "GetMyNotificationsLambdaVersionRvz2Dq5OUWygerLpASMVABYrjRStteKmsN2Bh03KI"
       }
     },
     "resources": {
@@ -2049,7 +5227,7 @@
         "UsersTable": {
           "Type": "AWS::DynamoDB::Table",
           "Properties": {
-            "TableName": "cafetaria-backend-users-dev",
+            "TableName": "cafetaria-users-dev",
             "BillingMode": "PAY_PER_REQUEST",
             "AttributeDefinitions": [
               {
@@ -2064,15 +5242,250 @@
               }
             ]
           }
+        },
+        "MenusTable": {
+          "Type": "AWS::DynamoDB::Table",
+          "Properties": {
+            "TableName": "cafetaria-menus-dev",
+            "BillingMode": "PAY_PER_REQUEST",
+            "AttributeDefinitions": [
+              {
+                "AttributeName": "id",
+                "AttributeType": "S"
+              },
+              {
+                "AttributeName": "date",
+                "AttributeType": "S"
+              },
+              {
+                "AttributeName": "status",
+                "AttributeType": "S"
+              }
+            ],
+            "KeySchema": [
+              {
+                "AttributeName": "id",
+                "KeyType": "HASH"
+              }
+            ],
+            "GlobalSecondaryIndexes": [
+              {
+                "IndexName": "date-index",
+                "KeySchema": [
+                  {
+                    "AttributeName": "date",
+                    "KeyType": "HASH"
+                  }
+                ],
+                "Projection": {
+                  "ProjectionType": "ALL"
+                }
+              },
+              {
+                "IndexName": "status-index",
+                "KeySchema": [
+                  {
+                    "AttributeName": "status",
+                    "KeyType": "HASH"
+                  },
+                  {
+                    "AttributeName": "date",
+                    "KeyType": "RANGE"
+                  }
+                ],
+                "Projection": {
+                  "ProjectionType": "ALL"
+                }
+              }
+            ]
+          }
+        },
+        "VotesTable": {
+          "Type": "AWS::DynamoDB::Table",
+          "Properties": {
+            "TableName": "cafetaria-votes-dev",
+            "BillingMode": "PAY_PER_REQUEST",
+            "AttributeDefinitions": [
+              {
+                "AttributeName": "id",
+                "AttributeType": "S"
+              },
+              {
+                "AttributeName": "userId",
+                "AttributeType": "S"
+              },
+              {
+                "AttributeName": "menuId",
+                "AttributeType": "S"
+              }
+            ],
+            "KeySchema": [
+              {
+                "AttributeName": "id",
+                "KeyType": "HASH"
+              }
+            ],
+            "GlobalSecondaryIndexes": [
+              {
+                "IndexName": "userId-index",
+                "KeySchema": [
+                  {
+                    "AttributeName": "userId",
+                    "KeyType": "HASH"
+                  }
+                ],
+                "Projection": {
+                  "ProjectionType": "ALL"
+                }
+              },
+              {
+                "IndexName": "menuId-index",
+                "KeySchema": [
+                  {
+                    "AttributeName": "menuId",
+                    "KeyType": "HASH"
+                  }
+                ],
+                "Projection": {
+                  "ProjectionType": "ALL"
+                }
+              }
+            ]
+          }
+        },
+        "NotificationsTable": {
+          "Type": "AWS::DynamoDB::Table",
+          "Properties": {
+            "TableName": "cafetaria-notifications-dev",
+            "BillingMode": "PAY_PER_REQUEST",
+            "AttributeDefinitions": [
+              {
+                "AttributeName": "id",
+                "AttributeType": "S"
+              },
+              {
+                "AttributeName": "userId",
+                "AttributeType": "S"
+              },
+              {
+                "AttributeName": "createdAt",
+                "AttributeType": "S"
+              }
+            ],
+            "KeySchema": [
+              {
+                "AttributeName": "id",
+                "KeyType": "HASH"
+              }
+            ],
+            "GlobalSecondaryIndexes": [
+              {
+                "IndexName": "userId-createdAt-index",
+                "KeySchema": [
+                  {
+                    "AttributeName": "userId",
+                    "KeyType": "HASH"
+                  },
+                  {
+                    "AttributeName": "createdAt",
+                    "KeyType": "RANGE"
+                  }
+                ],
+                "Projection": {
+                  "ProjectionType": "ALL"
+                }
+              }
+            ]
+          }
+        },
+        "CafetariaNotificationsTopic": {
+          "Type": "AWS::SNS::Topic",
+          "Properties": {
+            "TopicName": "cafetaria-notifications-dev",
+            "DisplayName": "Cafetaria Notifications"
+          }
+        },
+        "NotificationsQueue": {
+          "Type": "AWS::SQS::Queue",
+          "Properties": {
+            "QueueName": "cafetaria-notifications-queue-dev",
+            "VisibilityTimeout": 300,
+            "MessageRetentionPeriod": 1209600,
+            "RedrivePolicy": {
+              "deadLetterTargetArn": {
+                "Fn::GetAtt": [
+                  "NotificationsDeadLetterQueue",
+                  "Arn"
+                ]
+              },
+              "maxReceiveCount": 3
+            }
+          }
+        },
+        "NotificationsDeadLetterQueue": {
+          "Type": "AWS::SQS::Queue",
+          "Properties": {
+            "QueueName": "cafetaria-notifications-dlq-dev",
+            "MessageRetentionPeriod": 1209600
+          }
+        },
+        "NotificationsQueueSubscription": {
+          "Type": "AWS::SNS::Subscription",
+          "Properties": {
+            "Protocol": "sqs",
+            "TopicArn": {
+              "Ref": "CafetariaNotificationsTopic"
+            },
+            "Endpoint": {
+              "Fn::GetAtt": [
+                "NotificationsQueue",
+                "Arn"
+              ]
+            }
+          }
+        },
+        "NotificationsQueuePolicy": {
+          "Type": "AWS::SQS::QueuePolicy",
+          "Properties": {
+            "Queues": [
+              {
+                "Ref": "NotificationsQueue"
+              }
+            ],
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "Service": "sns.amazonaws.com"
+                  },
+                  "Action": "sqs:SendMessage",
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "NotificationsQueue",
+                      "Arn"
+                    ]
+                  },
+                  "Condition": {
+                    "ArnEquals": {
+                      "aws:SourceArn": {
+                        "Ref": "CafetariaNotificationsTopic"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
         }
       },
       "Outputs": {}
     },
     "configValidationMode": "warn",
-    "serviceFilename": "serverless",
+    "serviceFilename": "serverless.yml",
     "initialServerlessConfig": {
-      "service": "cafetaria-backend",
-      "frameworkVersion": "4",
+      "service": "cafetaria",
+      "frameworkVersion": "3",
       "provider": {
         "$ref": "$[\"service\"][\"provider\"]"
       },
@@ -2086,13 +5499,12 @@
         "$ref": "$[\"service\"][\"resources\"]"
       }
     },
-    "appId": null,
-    "orgId": null,
     "layers": {},
-    "artifact": "C:\\Users\\Dell Latitude 5540\\Documents\\Cloud_Computing\\Cafetaria_Backend\\.serverless\\cafetaria-backend.zip"
+    "isDashboardMonitoringPreconfigured": false,
+    "artifact": "C:\\Users\\Dell Latitude 5540\\Documents\\Cloud_Computing\\Cafetaria_Backend\\.serverless\\cafetaria.zip"
   },
   "package": {
-    "artifactDirectoryName": "serverless/cafetaria-backend/dev/1765726460267-2025-12-14T15:34:20.267Z",
-    "artifact": "cafetaria-backend.zip"
+    "artifactDirectoryName": "serverless/cafetaria/dev/1766078065574-2025-12-18T17:14:25.574Z",
+    "artifact": "cafetaria.zip"
   }
 }

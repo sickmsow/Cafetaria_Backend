@@ -1,6 +1,6 @@
-service: cafetaria-backend
+service: cafetaria
 
-frameworkVersion: '4'
+frameworkVersion: '3'
 
 provider:
   name: aws
@@ -13,9 +13,14 @@ provider:
     COGNITO_REGION: us-east-1
     COGNITO_USER_POOL_ID: us-east-1_Ekk7QbXbW
     COGNITO_CLIENT_ID: 4cerjmh1fe5nhptnc3h8o4a9bk
-    COGNITO_CLIENT_SECRET: ${env:COGNITO_CLIENT_SECRET}
-    COOKIE_SECRET: ${env:COOKIE_SECRET}
-    USERS_TABLE: ${env:USERS_TABLE}
+    COGNITO_CLIENT_SECRET: bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j
+    COOKIE_SECRET: a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525
+    USERS_TABLE: Users_Cafetaria
+    MENUS_TABLE: ${self:service}-menus-${self:provider.stage}
+    VOTES_TABLE: ${self:service}-votes-${self:provider.stage}
+    NOTIFICATIONS_TABLE: ${self:service}-notifications-${self:provider.stage}
+    SNS_TOPIC_ARN: !Ref CafetariaNotificationsTopic
+    SQS_QUEUE_URL: !Ref NotificationsQueue
   memorySize: 512
   timeout: 30
   iam:
@@ -31,12 +36,36 @@ provider:
             - dynamodb:Scan
           Resource:
             - !GetAtt UsersTable.Arn
+            - !GetAtt MenusTable.Arn
+            - !GetAtt VotesTable.Arn
+            - !GetAtt NotificationsTable.Arn
+            - !Sub "${MenusTable.Arn}/index/*"
+            - !Sub "${VotesTable.Arn}/index/*"
+        - Effect: Allow
+          Action:
+            - sns:Publish
+            - sns:Subscribe
+          Resource:
+            - !Ref CafetariaNotificationsTopic
+        - Effect: Allow
+          Action:
+            - sqs:SendMessage
+            - sqs:ReceiveMessage
+            - sqs:DeleteMessage
+            - sqs:GetQueueAttributes
+          Resource:
+            - !GetAtt NotificationsQueue.Arn
+        - Effect: Allow
+          Action:
+            - events:PutEvents
+          Resource:
+            - !Sub "arn:aws:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
 
 plugins:
   - serverless-offline
 
 functions:
-  # Lambda Authorizer - Validates JWT tokens
+  # Lambda Authorizer
   authorizer:
     handler: lambda/authorizer.handler
     environment:
@@ -44,35 +73,31 @@ functions:
       COGNITO_CLIENT_ID: ${self:provider.environment.COGNITO_CLIENT_ID}
       COGNITO_REGION: ${self:provider.environment.COGNITO_REGION}
 
-  # Public endpoint - No auth required
+  # Auth endpoints
   login:
     handler: lambda/auth/login.post
     events:
       - http:
           path: auth/login
           method: post
-          cors:
-            origin: http://localhost:5173
-            headers:
-              - Content-Type
-              - Authorization
-            allowCredentials: true
+          cors: true
 
-  # Public endpoint - No auth required  
   register:
     handler: lambda/auth/register.post
     events:
       - http:
           path: auth/register
           method: post
-          cors:
-            origin: http://localhost:5173
-            headers:
-              - Content-Type
-              - Authorization
-            allowCredentials: true
+          cors: true
+  
+  verify:
+    handler: lambda/auth/verify.post
+    events:
+      - http:
+          path: auth/verify
+          method: post
+          cors: true
 
-  # Protected endpoint - Requires valid JWT
   status:
     handler: lambda/auth/status.get
     events:
@@ -81,17 +106,12 @@ functions:
           method: get
           authorizer:
             name: authorizer
-            resultTtlInSeconds: 300  # Cache for 5 minutes
+            resultTtlInSeconds: 300
             identitySource: method.request.header.Authorization
             type: token
-          cors:
-            origin: http://localhost:5173
-            headers:
-              - Content-Type
-              - Authorization
-            allowCredentials: true
+          cors: true
 
-  # Protected endpoint example - User profile
+  # User endpoints
   getProfile:
     handler: lambda/user/profile.get
     events:
@@ -103,14 +123,8 @@ functions:
             resultTtlInSeconds: 300
             identitySource: method.request.header.Authorization
             type: token
-          cors:
-            origin: http://localhost:5173
-            headers:
-              - Content-Type
-              - Authorization
-            allowCredentials: true
+          cors: true
 
-  # Protected endpoint example - Update profile
   updateProfile:
     handler: lambda/user/profileput.put
     events:
@@ -122,13 +136,9 @@ functions:
             resultTtlInSeconds: 300
             identitySource: method.request.header.Authorization
             type: token
-          cors:
-            origin: http://localhost:5173
-            headers:
-              - Content-Type
-              - Authorization
-            allowCredentials: true
+          cors: true
   
+  # Onboarding endpoints
   onboardingCreate:
     handler: lambda/onboarding/create.post
     events:
@@ -140,12 +150,7 @@ functions:
             resultTtlInSeconds: 300
             identitySource: method.request.header.Authorization
             type: token
-          cors:
-            origin: http://localhost:5173
-            headers:
-              - Content-Type
-              - Authorization
-            allowCredentials: true
+          cors: true
 
   onboardingOptions:
     handler: lambda/onboarding/options.get
@@ -153,15 +158,61 @@ functions:
       - http:
           path: onboarding/options
           method: get
-          cors:
-            origin: http://localhost:5173
-            headers:
-              - Content-Type
-              - Authorization
-            allowCredentials: true
-            
+          cors: true
+
+  # ===== ADMIN MENU MANAGEMENT =====
+  createMenu:
+    handler: lambda/admin/menu/create.post
+    events:
+      - http:
+          path: admin/menu
+          method: post
+          authorizer:
+            name: authorizer
+            resultTtlInSeconds: 300
+            identitySource: method.request.header.Authorization
+            type: token
+          cors: true
+
+  getTodayMenu:
+    handler: lambda/menu/today.get
+    events:
+      - http:
+          path: menu/today
+          method: get
+          cors: true
+
+  # EventBridge Custom Events Handler
+  handleCustomEvents:
+    handler: lambda/notifications/event-handler.handler
+    events:
+      - eventBridge:
+          pattern:
+            source:
+              - cafetaria.admin
+            detail-type:
+              - MenuPublished
+              - LunchReady
+              - SpecialAnnouncement
+
+
+  # Student Notifications
+  getMyNotifications:
+    handler: lambda/notifications/my-notifications.get
+    events:
+      - http:
+          path: notifications/my-notifications
+          method: get
+          authorizer:
+            name: authorizer
+            resultTtlInSeconds: 300
+            identitySource: method.request.header.Authorization
+            type: token
+          cors: true
+
 resources:
   Resources:
+    # DynamoDB Tables
     UsersTable:
       Type: AWS::DynamoDB::Table
       Properties:
@@ -173,3 +224,137 @@ resources:
         KeySchema:
           - AttributeName: id
             KeyType: HASH
+
+    MenusTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:service}-menus-${self:provider.stage}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: date
+            AttributeType: S
+          - AttributeName: status
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: date-index
+            KeySchema:
+              - AttributeName: date
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+          - IndexName: status-index
+            KeySchema:
+              - AttributeName: status
+                KeyType: HASH
+              - AttributeName: date
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+
+    VotesTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:service}-votes-${self:provider.stage}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: menuId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: userId-index
+            KeySchema:
+              - AttributeName: userId
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+          - IndexName: menuId-index
+            KeySchema:
+              - AttributeName: menuId
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+
+    NotificationsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:service}-notifications-${self:provider.stage}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: id
+            AttributeType: S
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: createdAt
+            AttributeType: S
+        KeySchema:
+          - AttributeName: id
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: userId-createdAt-index
+            KeySchema:
+              - AttributeName: userId
+                KeyType: HASH
+              - AttributeName: createdAt
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+
+    # SNS Topic for notifications
+    CafetariaNotificationsTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: ${self:service}-notifications-${self:provider.stage}
+        DisplayName: Cafetaria Notifications
+
+    # SQS Queue for processing notifications
+    NotificationsQueue:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: ${self:service}-notifications-queue-${self:provider.stage}
+        VisibilityTimeout: 300
+        MessageRetentionPeriod: 1209600  # 14 days
+        RedrivePolicy:
+          deadLetterTargetArn: !GetAtt NotificationsDeadLetterQueue.Arn
+          maxReceiveCount: 3
+
+    NotificationsDeadLetterQueue:
+      Type: AWS::SQS::Queue
+      Properties:
+        QueueName: ${self:service}-notifications-dlq-${self:provider.stage}
+        MessageRetentionPeriod: 1209600
+
+    # SNS to SQS Subscription
+    NotificationsQueueSubscription:
+      Type: AWS::SNS::Subscription
+      Properties:
+        Protocol: sqs
+        TopicArn: !Ref CafetariaNotificationsTopic
+        Endpoint: !GetAtt NotificationsQueue.Arn
+
+    # SQS Queue Policy
+    NotificationsQueuePolicy:
+      Type: AWS::SQS::QueuePolicy
+      Properties:
+        Queues:
+          - !Ref NotificationsQueue
+        PolicyDocument:
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: sns.amazonaws.com
+              Action: sqs:SendMessage
+              Resource: !GetAtt NotificationsQueue.Arn
+              Condition:
+                ArnEquals:
+                  aws:SourceArn: !Ref CafetariaNotificationsTopic
