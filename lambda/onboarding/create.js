@@ -1,12 +1,13 @@
 // lambda/onboarding/create.js
 require('dotenv').config();
+
 const { putItem } = require('../../src/db/client');
 const { 
   role_options, 
   allergies_options, 
   dietary_restrictions_options,
   phoneRegex 
-} = require('../../config/index');
+} = require('../../config/index');  
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': 'http://localhost:5173',
@@ -90,7 +91,7 @@ exports.post = async (event) => {
       }
     }
 
-    // Create user record
+    // Create user record with needsOnboarding set to false
     const userItem = {
       id: userId,
       email: email,
@@ -99,6 +100,7 @@ exports.post = async (event) => {
       role: role || 'student',
       allergies: allergies || [],
       dietary_restrictions: dietary_restrictions || [],
+      needsOnboarding: false, // ✅ Onboarding is now complete
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };

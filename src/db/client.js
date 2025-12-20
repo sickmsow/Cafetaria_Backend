@@ -1,10 +1,8 @@
 const AWS = require('aws-sdk');
 
-// Configure AWS
+// Configure AWS - uses IAM role in Lambda, local credentials otherwise
 AWS.config.update({
-  region: process.env.AWS_REGION,
-  accessKeyId: process.env.AWS_AC_ID,
-  secretAccessKey: process.env.AWS_SE_KEY
+  region: process.env.AWS_REGION || 'us-east-1'
 });
 
 const ddb = new AWS.DynamoDB.DocumentClient();

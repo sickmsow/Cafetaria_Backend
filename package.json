@@ -13,6 +13,10 @@
   "type": "commonjs",
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.948.0",
+    "@aws-sdk/client-dynamodb": "^3.955.0",
+    "@aws-sdk/client-ses": "^3.955.0",
+    "@aws-sdk/client-sns": "^3.955.0",
+    "@aws-sdk/lib-dynamodb": "^3.955.0",
     "@fastify/cookie": "^11.0.2",
     "@fastify/cors": "^11.2.0",
     "@fastify/helmet": "^13.0.2",
@@ -27,11 +31,15 @@
     "jsonwebtoken": "^9.0.3",
     "jwks-rsa": "^3.2.0",
     "lib-dynamodb": "github:aws-sdk/lib-dynamodb",
-    "openid-client": "^5.7.0"
+    "openid-client": "^5.7.0",
+    "uuid": "^13.0.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.11",
+    "serverless-dynamodb": "^0.2.56",
     "serverless-offline": "^14.4.0",
+    "serverless-offline-sns": "^0.78.1",
+    "serverless-offline-sqs": "^8.0.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
   }

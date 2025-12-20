@@ -1,28 +1,23 @@
-service: cafetaria
+service: cafetaria-backend-v2
 
-frameworkVersion: '3'
+frameworkVersion: '4'
 
 provider:
   name: aws
   runtime: nodejs18.x
   stage: dev
   region: us-east-1
-  profile: ssow
   environment:
     NODE_ENV: production
     COGNITO_REGION: us-east-1
-    COGNITO_USER_POOL_ID: us-east-1_Ekk7QbXbW
-    COGNITO_CLIENT_ID: 4cerjmh1fe5nhptnc3h8o4a9bk
-    COGNITO_CLIENT_SECRET: bnibrhs5uopmrp6eh0kjhle8vguir33schpc0f7r2qdbqnve18j
-    COOKIE_SECRET: a81a9e4877f7436d235c767a58de219577f5c63f0f5eba3e00fb6f9b1a2e8525
-    USERS_TABLE: Users_Cafetaria
-    MENUS_TABLE: ${self:service}-menus-${self:provider.stage}
-    VOTES_TABLE: ${self:service}-votes-${self:provider.stage}
-    NOTIFICATIONS_TABLE: ${self:service}-notifications-${self:provider.stage}
-    SNS_TOPIC_ARN: !Ref CafetariaNotificationsTopic
-    SQS_QUEUE_URL: !Ref NotificationsQueue
+    COGNITO_USER_POOL_ID: us-east-1_8z7wn7LMY
+    COGNITO_CLIENT_ID: i0qha6sos5fjv1qoc2fmdmnqd
+    COGNITO_CLIENT_SECRET: ${env:COGNITO_CLIENT_SECRET}
+    COOKIE_SECRET: ${env:COOKIE_SECRET}
+    USERS_TABLE: Users_Cafe
+    DISHES_TABLE: Dishes_Cafe
   memorySize: 512
-  timeout: 30
+  timeout: 29
   iam:
     role:
       statements:
@@ -35,31 +30,8 @@ provider:
             - dynamodb:Query
             - dynamodb:Scan
           Resource:
-            - !GetAtt UsersTable.Arn
-            - !GetAtt MenusTable.Arn
-            - !GetAtt VotesTable.Arn
-            - !GetAtt NotificationsTable.Arn
-            - !Sub "${MenusTable.Arn}/index/*"
-            - !Sub "${VotesTable.Arn}/index/*"
-        - Effect: Allow
-          Action:
-            - sns:Publish
-            - sns:Subscribe
-          Resource:
-            - !Ref CafetariaNotificationsTopic
-        - Effect: Allow
-          Action:
-            - sqs:SendMessage
-            - sqs:ReceiveMessage
-            - sqs:DeleteMessage
-            - sqs:GetQueueAttributes
-          Resource:
-            - !GetAtt NotificationsQueue.Arn
-        - Effect: Allow
-          Action:
-            - events:PutEvents
-          Resource:
-            - !Sub "arn:aws:events:${AWS::Region}:${AWS::AccountId}:event-bus/default"
+            - arn:aws:dynamodb:${aws:region}:${aws:accountId}:table/Users_Cafe
+            - arn:aws:dynamodb:${aws:region}:${aws:accountId}:table/Dishes_Cafe
 
 plugins:
   - serverless-offline
@@ -104,11 +76,14 @@ functions:
       - http:
           path: auth/status
           method: get
-          authorizer:
-            name: authorizer
-            resultTtlInSeconds: 300
-            identitySource: method.request.header.Authorization
-            type: token
+          cors: true
+  
+  refresh:
+    handler: lambda/auth/refresh.post
+    events:
+      - http:
+          path: auth/refresh
+          method: post
           cors: true
 
   # User endpoints
@@ -159,14 +134,13 @@ functions:
           path: onboarding/options
           method: get
           cors: true
-
-  # ===== ADMIN MENU MANAGEMENT =====
-  createMenu:
-    handler: lambda/admin/menu/create.post
+  
+  createDish:
+    handler: lambda/admin/dish/create.post
     events:
       - http:
-          path: admin/menu
-          method: post
+          path: admin/dish/create
+          method: post  
           authorizer:
             name: authorizer
             resultTtlInSeconds: 300
@@ -174,34 +148,11 @@ functions:
             type: token
           cors: true
 
-  getTodayMenu:
-    handler: lambda/menu/today.get
+  getDishes:
+    handler: lambda/admin/dish/get.get 
     events:
       - http:
-          path: menu/today
-          method: get
-          cors: true
-
-  # EventBridge Custom Events Handler
-  handleCustomEvents:
-    handler: lambda/notifications/event-handler.handler
-    events:
-      - eventBridge:
-          pattern:
-            source:
-              - cafetaria.admin
-            detail-type:
-              - MenuPublished
-              - LunchReady
-              - SpecialAnnouncement
-
-
-  # Student Notifications
-  getMyNotifications:
-    handler: lambda/notifications/my-notifications.get
-    events:
-      - http:
-          path: notifications/my-notifications
+          path: admin/dish/get
           method: get
           authorizer:
             name: authorizer
@@ -212,11 +163,11 @@ functions:
 
 resources:
   Resources:
-    # DynamoDB Tables
+    # DynamoDB Users Table
     UsersTable:
       Type: AWS::DynamoDB::Table
       Properties:
-        TableName: ${self:service}-users-${self:provider.stage}
+        TableName: Users_Cafe
         BillingMode: PAY_PER_REQUEST
         AttributeDefinitions:
           - AttributeName: id
@@ -225,136 +176,14 @@ resources:
           - AttributeName: id
             KeyType: HASH
 
-    MenusTable:
+    DishesTable:     
       Type: AWS::DynamoDB::Table
       Properties:
-        TableName: ${self:service}-menus-${self:provider.stage}
+        TableName: Dishes_Cafe_Dev   
         BillingMode: PAY_PER_REQUEST
         AttributeDefinitions:
           - AttributeName: id
             AttributeType: S
-          - AttributeName: date
-            AttributeType: S
-          - AttributeName: status
-            AttributeType: S
         KeySchema:
           - AttributeName: id
             KeyType: HASH
-        GlobalSecondaryIndexes:
-          - IndexName: date-index
-            KeySchema:
-              - AttributeName: date
-                KeyType: HASH
-            Projection:
-              ProjectionType: ALL
-          - IndexName: status-index
-            KeySchema:
-              - AttributeName: status
-                KeyType: HASH
-              - AttributeName: date
-                KeyType: RANGE
-            Projection:
-              ProjectionType: ALL
-
-    VotesTable:
-      Type: AWS::DynamoDB::Table
-      Properties:
-        TableName: ${self:service}-votes-${self:provider.stage}
-        BillingMode: PAY_PER_REQUEST
-        AttributeDefinitions:
-          - AttributeName: id
-            AttributeType: S
-          - AttributeName: userId
-            AttributeType: S
-          - AttributeName: menuId
-            AttributeType: S
-        KeySchema:
-          - AttributeName: id
-            KeyType: HASH
-        GlobalSecondaryIndexes:
-          - IndexName: userId-index
-            KeySchema:
-              - AttributeName: userId
-                KeyType: HASH
-            Projection:
-              ProjectionType: ALL
-          - IndexName: menuId-index
-            KeySchema:
-              - AttributeName: menuId
-                KeyType: HASH
-            Projection:
-              ProjectionType: ALL
-
-    NotificationsTable:
-      Type: AWS::DynamoDB::Table
-      Properties:
-        TableName: ${self:service}-notifications-${self:provider.stage}
-        BillingMode: PAY_PER_REQUEST
-        AttributeDefinitions:
-          - AttributeName: id
-            AttributeType: S
-          - AttributeName: userId
-            AttributeType: S
-          - AttributeName: createdAt
-            AttributeType: S
-        KeySchema:
-          - AttributeName: id
-            KeyType: HASH
-        GlobalSecondaryIndexes:
-          - IndexName: userId-createdAt-index
-            KeySchema:
-              - AttributeName: userId
-                KeyType: HASH
-              - AttributeName: createdAt
-                KeyType: RANGE
-            Projection:
-              ProjectionType: ALL
-
-    # SNS Topic for notifications
-    CafetariaNotificationsTopic:
-      Type: AWS::SNS::Topic
-      Properties:
-        TopicName: ${self:service}-notifications-${self:provider.stage}
-        DisplayName: Cafetaria Notifications
-
-    # SQS Queue for processing notifications
-    NotificationsQueue:
-      Type: AWS::SQS::Queue
-      Properties:
-        QueueName: ${self:service}-notifications-queue-${self:provider.stage}
-        VisibilityTimeout: 300
-        MessageRetentionPeriod: 1209600  # 14 days
-        RedrivePolicy:
-          deadLetterTargetArn: !GetAtt NotificationsDeadLetterQueue.Arn
-          maxReceiveCount: 3
-
-    NotificationsDeadLetterQueue:
-      Type: AWS::SQS::Queue
-      Properties:
-        QueueName: ${self:service}-notifications-dlq-${self:provider.stage}
-        MessageRetentionPeriod: 1209600
-
-    # SNS to SQS Subscription
-    NotificationsQueueSubscription:
-      Type: AWS::SNS::Subscription
-      Properties:
-        Protocol: sqs
-        TopicArn: !Ref CafetariaNotificationsTopic
-        Endpoint: !GetAtt NotificationsQueue.Arn
-
-    # SQS Queue Policy
-    NotificationsQueuePolicy:
-      Type: AWS::SQS::QueuePolicy
-      Properties:
-        Queues:
-          - !Ref NotificationsQueue
-        PolicyDocument:
-          Statement:
-            - Effect: Allow
-              Principal:
-                Service: sns.amazonaws.com
-              Action: sqs:SendMessage
-              Resource: !GetAtt NotificationsQueue.Arn
-              Condition:
-                ArnEquals:
-                  aws:SourceArn: !Ref CafetariaNotificationsTopic
